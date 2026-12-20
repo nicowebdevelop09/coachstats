@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.2 — 2026-12-20
+- Fix build APK: la schermata di caricamento scura è generata con Python (su GitHub `convert` di ImageMagick non c'è).
+
+
+## 3.1 — 2026-12-20
+- Età minima abbassata a 16 anni (un solo valore: `minAge` in `src/legalConfig.js`). Tra 16 e 17 anni piano gratuito; per i piani a pagamento serve l'autorizzazione di un genitore (scritto in Termini, Privacy e FAQ).
+- Privacy, Cookie e Termini sempre raggiungibili: footer fisso con i link su tutte le schermate dell'app, nel login e nel sito, più "Gestisci cookie".
+- L'avviso cookie compare anche nell'APK (prima solo sul sito).
+- Conferma età salvata come `ageConfirmed` (gli account già confermati restano validi).
+
+
 ## 3.0 — 2026-12-20
 ### Animazione (nuovo sistema modulare, solo SVG)
 - Intro della home del sito (3,0 s): calcio (cross ad arco) → basket (presa al volo e schiacciata, rimbalzo del ferro, onda) → icona "palla + statistica" e nome Coach Stats. Una volta per sessione, tocca per saltare.

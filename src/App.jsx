@@ -18,7 +18,7 @@ import { Capacitor } from "@capacitor/core";
 import { FirebaseAuthentication } from "@capacitor-firebase/authentication";
 import Landing from "./Landing.jsx";
 import { IntroOverlay } from "./Intro.jsx";
-import { LegalPage, CookieBanner, LEGAL_ROUTES } from "./Legal.jsx";
+import { LegalPage, CookieBanner, LegalFooter, LEGAL_ROUTES } from "./Legal.jsx";
 import { LEGAL } from "./legalConfig";
 import pkg from "../package.json";
 
@@ -360,9 +360,9 @@ function authErrorMessage(code) {
 function readRoute() {
   return location.hash.startsWith("#/") ? location.hash.slice(2) : "";
 }
-// Conserviamo solo la conferma di maggiore età (non la data di nascita) e la versione dei Termini accettata.
+// Conserviamo solo la conferma dell'età minima (non la data di nascita) e la versione dei Termini accettata.
 function ageProfile() {
-  return { over18: true, ageConfirmedAt: new Date().toISOString(), termsVersion: LEGAL.termsVersion };
+  return { ageConfirmed: true, minAge: LEGAL.minAge, ageConfirmedAt: new Date().toISOString(), termsVersion: LEGAL.termsVersion };
 }
 
 /* Avviso "nuova versione" nell'APK: confronta la versione dell'app con quella pubblicata sul sito */
@@ -454,7 +454,7 @@ function AppInner({ onAuthReady }) {
       if (!u) onAuthReady?.();
       if (u) {
         let d = await fetchCoachData(u.uid);
-        if (pendingAge.current && !d.profile?.over18) {
+        if (pendingAge.current && !(d.profile?.ageConfirmed || d.profile?.over18)) {
           d = { ...d, profile: { ...(d.profile || {}), ...ageProfile() } };
           saveCoachData(u.uid, d);
         }
@@ -624,7 +624,7 @@ function AppInner({ onAuthReady }) {
     );
   }
   if (!data) return <FullscreenMsg text="Caricamento…" />;
-  if (!data.profile?.over18) return <AgeGateScreen onConfirm={confirmAge} onReject={rejectMinor} />;
+  if (!(data.profile?.ageConfirmed || data.profile?.over18)) return <AgeGateScreen onConfirm={confirmAge} onReject={rejectMinor} />;
 
   const activeTeam = data.teams.find((t) => t.id === activeTeamId);
 
@@ -757,6 +757,7 @@ function AppInner({ onAuthReady }) {
         <MatchHistoryScreen data={data} team={activeTeam} onBack={() => setScreen("teams")} billing={billing} onOpenPlans={() => setScreen("plans")} />
       )}
       {screen === "plans" && <PlansScreen billing={billing} onBack={() => setScreen("teams")} coachEmail={user.email} />}
+      <LegalFooter version={pkg.version} />
       <CookieBanner />
     </div>
   );
@@ -1196,7 +1197,7 @@ export function LoginScreen({ initialMode = "signin", onBack, onSignIn, onSignUp
     if (age < MIN_AGE) return setLocalError(`Devi avere almeno ${MIN_AGE} anni per registrarti.`), null;
     if (!accepted) return setLocalError("Per continuare devi accettare i Termini e la Privacy Policy."), null;
     setLocalError("");
-    return { over18: true };
+    return { ageConfirmed: true };
   };
 
   const submit = () => {
@@ -1362,7 +1363,7 @@ export function LoginScreen({ initialMode = "signin", onBack, onSignIn, onSignUp
   );
 }
 
-/* Schermata mostrata se l'account non ha ancora confermato la maggiore età
+/* Schermata mostrata se l'account non ha ancora confermato l'età minima
    (accesso con Google dalla scheda "Accedi" e account creati prima di questa versione). */
 function AgeGateScreen({ onConfirm, onReject }) {
   const [birth, setBirth] = useState("");
@@ -1639,13 +1640,9 @@ export function TeamsScreen({ data, persist, coachName, onLogout, onDeleteAccoun
       )}
 
       <div style={{ marginTop: 40, paddingTop: 16, borderTop: "1px solid #2c4a37", color: "#6d8a78", fontSize: 12, display: "flex", gap: 14, flexWrap: "wrap" }}>
-        <a href="#/privacy" style={{ color: "#8fab9a" }}>Privacy</a>
-        <a href="#/cookie" style={{ color: "#8fab9a" }}>Cookie</a>
-        <a href="#/termini" style={{ color: "#8fab9a" }}>Termini</a>
         <button onClick={() => setShowDelete(true)} style={{ background: "none", border: "none", padding: 0, color: "#c1443b", fontSize: 12, textDecoration: "underline", cursor: "pointer" }}>
           Elimina account
         </button>
-        <span style={{ marginLeft: "auto" }}>v{pkg.version}</span>
       </div>
       {showDelete && <DeleteAccountModal paid={billing.plan !== "base"} onClose={() => setShowDelete(false)} onConfirm={onDeleteAccount} />}
     </div>

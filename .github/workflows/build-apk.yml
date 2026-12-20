@@ -42,7 +42,15 @@ jobs:
         run: |
           mkdir -p assets
           cp public/favicon.png assets/icon.png
-          convert -size 2732x2732 xc:'#090D16' assets/splash.png
+          python3 - <<'PY'
+          import zlib, struct
+          w = h = 2732
+          row = b'\x00' + bytes([0x09, 0x0D, 0x16]) * w
+          def chunk(t, d):
+              return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+          png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(row * h, 9)) + chunk(b'IEND', b'')
+          open('assets/splash.png', 'wb').write(png)
+          PY
           cp assets/splash.png assets/splash-dark.png
           npx --yes @capacitor/assets generate --android --iconBackgroundColor '#122820' --iconBackgroundColorDark '#122820' --splashBackgroundColor '#090D16' --splashBackgroundColorDark '#090D16'
       - name: Versione dal package.json (a.b -> versionName a.b, versionCode a*100+b)

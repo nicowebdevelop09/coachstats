@@ -36,7 +36,7 @@ const FEATURES = [
 ];
 
 const FAQ = [
-  { q: "Serve un'età minima per registrarsi?", a: `Sì, bisogna avere almeno ${LEGAL.minAge} anni. Alla registrazione ti chiediamo la data di nascita per verificarlo.` },
+  { q: "Serve un'età minima per registrarsi?", a: `Sì, bisogna avere almeno ${LEGAL.minAge} anni. Alla registrazione ti chiediamo la data di nascita per verificarlo. Sotto i 18 anni i piani a pagamento richiedono l'autorizzazione di un genitore.` },
   { q: "Su quali dispositivi funziona?", a: "Su telefono, tablet e computer, direttamente dal browser. Il layout si adatta alla dimensione dello schermo, anche in orizzontale a bordo campo." },
   { q: "Per quali sport?", a: "Calcio e basket. Per ogni squadra scegli lo sport e l'app ti mostra le statistiche giuste." },
   { q: "I miei dati sono al sicuro?", a: "Accedi con email e password o con Google e ognuno vede solo i propri dati. I pagamenti sono gestiti da Stripe: i dati della carta non passano da noi." },
@@ -296,7 +296,7 @@ export default function Landing({ onLogin, onSignup, version }) {
                 Guarda l'app
               </a>
             </div>
-            <div style={{ color: C.muted, fontSize: 13, marginTop: 16 }}>Piano Base gratuito · Per maggiori di {LEGAL.minAge} anni · Telefono, tablet e PC</div>
+            <div style={{ color: C.muted, fontSize: 13, marginTop: 16 }}>Piano Base gratuito · Dai {LEGAL.minAge} anni · Telefono, tablet e PC</div>
           </div>
           <div className="lp-hero-phone">
             <Phone name="partita" label="La partita in corso">
@@ -469,7 +469,7 @@ export default function Landing({ onLogin, onSignup, version }) {
           <div style={{ display: "grid", gap: 8, alignContent: "start" }}>
             <div style={{ color: C.white, fontWeight: 700, fontSize: 13, marginBottom: 2 }}>Contatti</div>
             <a href={`mailto:${LEGAL.email}`}>{LEGAL.email}</a>
-            <span style={{ color: C.muted, fontSize: 13 }}>Servizio riservato a maggiori di {LEGAL.minAge} anni</span>
+            <span style={{ color: C.muted, fontSize: 13 }}>Servizio riservato a chi ha almeno {LEGAL.minAge} anni</span>
           </div>
         </div>
         <div style={{ borderTop: `1px solid ${C.line}`, padding: "14px 20px", textAlign: "center", color: C.muted, fontSize: 12.5 }}>

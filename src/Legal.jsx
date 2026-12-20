@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from "react";
-import { Capacitor } from "@capacitor/core";
 import { LEGAL } from "./legalConfig";
 
 const C = {
@@ -57,7 +56,7 @@ function Privacy() {
           <strong>Dati dell'account:</strong> indirizzo email e password (la password è gestita da Firebase Authentication e conservata in forma protetta: noi non possiamo leggerla). Se accedi con Google, riceviamo da Google nome ed email.
         </li>
         <li>
-          <strong>Conferma di maggiore età e accettazione dei Termini:</strong> registriamo solo che hai dichiarato di avere almeno {LEGAL.minAge} anni, la data della dichiarazione e la versione dei Termini accettata. Non conserviamo la tua data di nascita.
+          <strong>Conferma dell'età minima e accettazione dei Termini:</strong> registriamo solo che hai dichiarato di avere almeno {LEGAL.minAge} anni, la data della dichiarazione e la versione dei Termini accettata. Non conserviamo la tua data di nascita.
         </li>
         <li>
           <strong>Dati che inserisci nell'app:</strong> squadre, rose (nomi, numeri di maglia, ruoli), partite e statistiche.
@@ -81,7 +80,7 @@ function Privacy() {
 
       <h2>4. Dati dei giocatori e minori</h2>
       <p>
-        Il servizio è riservato a persone con almeno {LEGAL.minAge} anni. Tuttavia le squadre che gestisci possono includere giocatori minorenni. I dati dei giocatori che inserisci sono dati di terzi: sei tu (o la tua società sportiva) a decidere se e come inserirli, e a dover informare i giocatori o i loro genitori. Per questi dati noi li conserviamo e li trattiamo per tuo conto, al solo scopo di far funzionare l'app.
+        Il servizio è riservato a persone con almeno {LEGAL.minAge} anni. Gli utenti tra {LEGAL.minAge} e 17 anni possono usare l'app con il piano gratuito; per i piani a pagamento serve l'autorizzazione di un genitore o tutore. Le squadre che gestisci possono includere giocatori minorenni. I dati dei giocatori che inserisci sono dati di terzi: sei tu (o la tua società sportiva) a decidere se e come inserirli, e a dover informare i giocatori o i loro genitori. Per questi dati noi li conserviamo e li trattiamo per tuo conto, al solo scopo di far funzionare l'app.
       </p>
       <p>Ti consigliamo di inserire solo il necessario (nome o soprannome, numero, ruolo) e di non inserire dati particolari, come informazioni sulla salute.</p>
 
@@ -201,7 +200,7 @@ function Terms() {
 
       <h2>2. Chi può usarlo</h2>
       <p>
-        Per registrarti devi avere almeno <strong style={{ color: C.white }}>{LEGAL.minAge} anni</strong>. Al momento della registrazione ti chiediamo di confermarlo e di indicare la tua data di nascita; se dichiari di essere minorenne, non puoi creare l'account. Dichiarare il falso può comportare la chiusura dell'account.
+        Per registrarti devi avere almeno <strong style={{ color: C.white }}>{LEGAL.minAge} anni</strong>. Al momento della registrazione ti chiediamo di confermarlo e di indicare la tua data di nascita; se hai meno di {LEGAL.minAge} anni non puoi creare l'account. Se hai tra {LEGAL.minAge} e 17 anni puoi usare il piano gratuito; per acquistare un piano a pagamento serve l'autorizzazione di un genitore o tutore. Dichiarare il falso può comportare la chiusura dell'account.
       </p>
 
       <h2>3. Account e sicurezza</h2>
@@ -327,6 +326,20 @@ export function LegalPage({ page, onBack }) {
   );
 }
 
+/* ---------- link legali sempre visibili (sito e app) ---------- */
+export function LegalFooter({ version }) {
+  const a = { color: "#8fab9a", fontSize: 12, textDecoration: "none" };
+  return (
+    <footer style={{ borderTop: "1px solid #2c4a37", background: "#0f2318", padding: "12px 20px", paddingBottom: "max(12px, env(safe-area-inset-bottom))", display: "flex", gap: 16, flexWrap: "wrap", justifyContent: "center", fontFamily: "'Inter', sans-serif" }}>
+      <a href="#/privacy" style={a}>Privacy</a>
+      <a href="#/cookie" style={a}>Cookie</a>
+      <a href="#/termini" style={a}>Termini</a>
+      <a href="#/cookie" style={a} onClick={(e) => { e.preventDefault(); openCookieNotice(); }}>Gestisci cookie</a>
+      {version && <span style={{ ...a, color: "#6d8a78" }}>v{version}</span>}
+    </footer>
+  );
+}
+
 /* ---------- banner cookie ---------- */
 const NOTICE_KEY = "cs_cookie_notice";
 
@@ -359,7 +372,7 @@ export function CookieBanner() {
     setOpen(false);
   };
 
-  if (!open || Capacitor.isNativePlatform()) return null; // nell'app Android non serve: l'avviso è solo per il sito
+  if (!open) return null;
   return (
     <div
       role="dialog"

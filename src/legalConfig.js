@@ -9,6 +9,6 @@ export const LEGAL = {
   email: "nico.webdevelop@gmail.com", // contatto per privacy e assistenza
   siteUrl: "https://coachstats-2026.web.app",
   lastUpdate: "20 dicembre 2026",
-  minAge: 18,
-  termsVersion: "2026-12", // cambia se aggiorni i Termini: serve a tracciare l'accettazione
+  minAge: 16,
+  termsVersion: "2026-12b", // cambia se aggiorni i Termini: serve a tracciare l'accettazione
 };
