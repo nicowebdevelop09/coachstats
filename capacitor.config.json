@@ -3,5 +3,15 @@
   "appName": "Coach Stats",
   "webDir": "dist",
   "backgroundColor": "#122820",
-  "server": { "androidScheme": "https" }
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "FirebaseAuthentication": {
+      "skipNativeAuth": true,
+      "providers": [
+        "google.com"
+      ]
+    }
+  }
 }

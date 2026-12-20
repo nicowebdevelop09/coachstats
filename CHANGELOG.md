@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.3 — 2026-12-20
+- Fix deploy web: la Firebase CLI richiede Node 22 (il workflow usava Node 20).
+- Repo privato: l'APK non passa più dalle release GitHub ma viene pubblicato sul sito (`/CoachStats.apk`) a ogni push; il pulsante "Scarica per Android" e l'avviso di aggiornamento usano quel link.
+- Un solo flusso: `deploy-web.yml` compila l'APK (riusando `build-apk.yml`) e pubblica sito e APK insieme. Se l'APK fallisce, il sito si aggiorna comunque.
+- Action aggiornate alle ultime versioni (checkout v7, setup-node v6, setup-java v6, upload-artifact v7, download-artifact v8).
+- `firebase.json`: header per il download dell'APK.
+
+## 2.2 — 2026-12-20
+- Accesso con Google nativo nell'APK (plugin `@capacitor-firebase/authentication`): il pulsante Google ora compare anche su Android.
+- Firma stabile dell'APK con `coachstats-debug.keystore` (stessa impronta SHA-1 a ogni build, necessaria per Google).
+- Ogni push su `main` compila l'APK e lo pubblica nella release "latest" (link fisso `CoachStats.apk`).
+- Il sito mostra il pulsante "Scarica per Android" e pubblica `version.json`: l'app Android avvisa quando esce una nuova versione.
+- `firebase.json`: header CORS per `version.json`.
+
 ## 2.1 — 2026-12-20
 - ID app Android allineato a Firebase: `com.coachstats` (come in google-services.json).
 - `build-apk.yml` copia `google-services.json` (radice del repo) nel progetto Android.

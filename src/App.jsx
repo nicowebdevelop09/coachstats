@@ -8,12 +8,14 @@ import {
   signOut,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithCredential,
   deleteUser,
 } from "firebase/auth";
 import { doc, getDoc, setDoc, onSnapshot, serverTimestamp } from "firebase/firestore";
 import * as XLSX from "xlsx";
 import courtBasketballImg from "./assets/court-basketball.png";
 import { Capacitor } from "@capacitor/core";
+import { FirebaseAuthentication } from "@capacitor-firebase/authentication";
 import Landing from "./Landing.jsx";
 import { LegalPage, CookieBanner, LEGAL_ROUTES } from "./Legal.jsx";
 import { LEGAL } from "./legalConfig";
@@ -360,6 +362,41 @@ function ageProfile() {
   return { over18: true, ageConfirmedAt: new Date().toISOString(), termsVersion: LEGAL.termsVersion };
 }
 
+/* Avviso "nuova versione" nell'APK: confronta la versione dell'app con quella pubblicata sul sito */
+function isNewer(a, b) {
+  const [a1, a2] = String(a).split(".").map(Number);
+  const [b1, b2] = String(b).split(".").map(Number);
+  return a1 > b1 || (a1 === b1 && (a2 || 0) > (b2 || 0));
+}
+function UpdateBanner() {
+  const [info, setInfo] = useState(null);
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    fetch(`${LEGAL.siteUrl}/version.json`, { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j) => isNewer(j.version, pkg.version) && setInfo(j))
+      .catch(() => {});
+  }, []);
+  if (!info) return null;
+  return (
+    <div style={{ background: "#e8a33d", color: "#152e21", padding: "10px 14px", fontSize: 13.5, display: "flex", gap: 10, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}>
+      <span>
+        <strong>Nuova versione {info.version}</strong> disponibile.
+      </span>
+      <span style={{ display: "flex", gap: 8 }}>
+        {info.apk && (
+          <a href={info.apk} target="_blank" rel="noreferrer" style={{ background: "#152e21", color: "#f5f3ee", padding: "6px 12px", borderRadius: 7, fontWeight: 700, textDecoration: "none" }}>
+            Scarica
+          </a>
+        )}
+        <button onClick={() => setInfo(null)} style={{ background: "transparent", border: "1px solid #152e21", color: "#152e21", borderRadius: 7, padding: "6px 10px", fontWeight: 700 }}>
+          Più tardi
+        </button>
+      </span>
+    </div>
+  );
+}
+
 /* ================= APP ================= */
 export default function App() {
   const [user, setUser] = useState(undefined); // undefined = ancora da determinare, null = non loggato
@@ -447,9 +484,21 @@ export default function App() {
     setAuthBusy(true);
     pendingAge.current = !!ageConfirmed;
     try {
-      await signInWithPopup(auth, new GoogleAuthProvider());
+      if (Capacitor.isNativePlatform()) {
+        // APK: finestra Google nativa di Android, poi accesso al progetto Firebase con il token ricevuto
+        const res = await FirebaseAuthentication.signInWithGoogle();
+        const idToken = res.credential?.idToken;
+        if (!idToken) throw { code: "native/no-token" };
+        await signInWithCredential(auth, GoogleAuthProvider.credential(idToken));
+      } else {
+        await signInWithPopup(auth, new GoogleAuthProvider());
+      }
     } catch (e) {
-      setAuthError(authErrorMessage(e.code));
+      pendingAge.current = false;
+      const msg = String(e?.message || e || "").toLowerCase();
+      if (!(msg.includes("cancel") || e?.code === "12501")) {
+        setAuthError(e?.code?.startsWith?.("auth/") ? authErrorMessage(e.code) : "Accesso con Google non riuscito. Riprova.");
+      }
     }
     setAuthBusy(false);
   };
@@ -622,6 +671,7 @@ export default function App() {
         }
       `}</style>
 
+      <UpdateBanner />
       {screen === "teams" && (
         <TeamsScreen
           data={data}
@@ -1079,7 +1129,6 @@ export function LoginScreen({ initialMode = "signin", onBack, onSignIn, onSignUp
   const [birth, setBirth] = useState("");
   const [accepted, setAccepted] = useState(false);
   const [localError, setLocalError] = useState("");
-  const isNative = Capacitor.isNativePlatform();
 
   useEffect(() => setMode(initialMode), [initialMode]);
 
@@ -1244,7 +1293,7 @@ export function LoginScreen({ initialMode = "signin", onBack, onSignIn, onSignUp
           {loading ? "Un attimo…" : mode === "signin" ? "Entra" : "Crea account"}
         </button>
 
-        {!isNative && (
+        {(
           <>
             <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "18px 0" }}>
               <div style={{ flex: 1, height: 1, background: "#2c4a37" }} />

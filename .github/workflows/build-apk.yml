@@ -1,20 +1,18 @@
 name: Build APK Android
 
 on:
-  push:
-    branches: [main]
+  workflow_call:
   workflow_dispatch:
 
 jobs:
   apk:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
         with:
-          node-version: 20
-          cache: npm
-      - uses: actions/setup-java@v4
+          node-version: 22
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 17
@@ -25,9 +23,17 @@ jobs:
           VITE_API_BASE_URL: ${{ secrets.VITE_API_BASE_URL }}
       - name: Crea progetto Android (appId e nome da capacitor.config.json)
         run: npx cap add android
+      - name: Firma stabile (stessa impronta SHA-1 a ogni build, serve per Google)
+        run: |
+          mkdir -p ~/.android
+          cp coachstats-debug.keystore ~/.android/debug.keystore
+          echo "SHA-1 da registrare su Firebase:"
+          keytool -list -v -keystore ~/.android/debug.keystore -storepass android | grep -E "SHA1|SHA256"
       - name: Firebase Android (google-services.json nella radice del repo)
         run: |
           if [ -f google-services.json ]; then cp google-services.json android/app/google-services.json; else echo "google-services.json non trovato: salto"; fi
+      - name: Abilita accesso Google nativo
+        run: sed -i 's/^ext {/ext {\n    rgcfaIncludeGoogle = true/' android/variables.gradle
       - name: Icona dell'app = logo del sito (public/favicon.png)
         run: |
           mkdir -p assets
@@ -39,11 +45,14 @@ jobs:
           CODE=$(node -p "const [a,b]=require('./package.json').version.split('.').map(Number); a*100+(b||0)")
           sed -i "s/versionCode 1/versionCode $CODE/; s/versionName \"1.0\"/versionName \"$V\"/" android/app/build.gradle
           grep -n "versionCode\|versionName" android/app/build.gradle
+          echo "APP_VERSION=$V" >> $GITHUB_ENV
       - run: npx cap sync android
       - name: Compila APK
         working-directory: android
         run: ./gradlew assembleDebug
-      - uses: actions/upload-artifact@v4
+      - name: Rinomina APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk CoachStats.apk
+      - uses: actions/upload-artifact@v7
         with:
-          name: CoachStats-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: CoachStats-apk
+          path: CoachStats.apk

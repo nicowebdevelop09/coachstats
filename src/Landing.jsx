@@ -207,6 +207,8 @@ function MockHistory() {
 }
 
 /* ---------- pagina ---------- */
+const APK_URL = import.meta.env.VITE_APK_URL || "";
+
 export default function Landing({ onLogin, onSignup, version }) {
   const [menu, setMenu] = useState(false);
   const links = [
@@ -297,6 +299,11 @@ export default function Landing({ onLogin, onSignup, version }) {
               <a href="#schermate" style={{ ...ghost, textDecoration: "none", display: "inline-block", textAlign: "center" }}>
                 Guarda l'app
               </a>
+              {APK_URL && (
+                <a href={APK_URL} style={{ ...ghost, textDecoration: "none", display: "inline-block", textAlign: "center" }}>
+                  ⬇ Scarica per Android
+                </a>
+              )}
             </div>
             <div style={{ color: C.muted, fontSize: 13, marginTop: 16 }}>Piano Base gratuito · Per maggiori di {LEGAL.minAge} anni · Telefono, tablet e PC</div>
           </div>
