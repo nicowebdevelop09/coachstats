@@ -1,8 +1,12 @@
 name: Build APK Android
 
 on:
-  workflow_call:
+  push:
+    branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   apk:
@@ -34,11 +38,13 @@ jobs:
           if [ -f google-services.json ]; then cp google-services.json android/app/google-services.json; else echo "google-services.json non trovato: salto"; fi
       - name: Abilita accesso Google nativo
         run: sed -i 's/^ext {/ext {\n    rgcfaIncludeGoogle = true/' android/variables.gradle
-      - name: Icona dell'app = logo del sito (public/favicon.png)
+      - name: Icona = logo del sito (public/favicon.png); schermata di caricamento scura come l'animazione di avvio
         run: |
           mkdir -p assets
           cp public/favicon.png assets/icon.png
-          npx --yes @capacitor/assets generate --android --iconBackgroundColor '#122820' --iconBackgroundColorDark '#122820'
+          convert -size 2732x2732 xc:'#090D16' assets/splash.png
+          cp assets/splash.png assets/splash-dark.png
+          npx --yes @capacitor/assets generate --android --iconBackgroundColor '#122820' --iconBackgroundColorDark '#122820' --splashBackgroundColor '#090D16' --splashBackgroundColorDark '#090D16'
       - name: Versione dal package.json (a.b -> versionName a.b, versionCode a*100+b)
         run: |
           V=$(node -p "require('./package.json').version")
@@ -56,3 +62,11 @@ jobs:
         with:
           name: CoachStats-apk
           path: CoachStats.apk
+      - name: Pubblica la release latest (repo privato, la scarichi tu da GitHub anche dal telefono)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Coach Stats ${{ env.APP_VERSION }}
+          body: "Ultima versione: ${{ env.APP_VERSION }}. Scarica CoachStats.apk sul telefono Android e installalo."
+          files: CoachStats.apk
+          make_latest: true

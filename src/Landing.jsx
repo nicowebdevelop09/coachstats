@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { LEGAL } from "./legalConfig";
 import { openCookieNotice } from "./Legal";
+import { BrandLogo } from "./Intro";
 
 const C = {
   bg: "#0f2318",
@@ -207,8 +208,6 @@ function MockHistory() {
 }
 
 /* ---------- pagina ---------- */
-const APK_URL = import.meta.env.VITE_APK_URL || "";
-
 export default function Landing({ onLogin, onSignup, version }) {
   const [menu, setMenu] = useState(false);
   const links = [
@@ -254,12 +253,9 @@ export default function Landing({ onLogin, onSignup, version }) {
       {/* NAV */}
       <header style={{ position: "sticky", top: 0, zIndex: 50, background: "rgba(15,35,24,.96)", borderBottom: `1px solid ${C.line}`, paddingTop: "env(safe-area-inset-top)" }}>
         <div style={{ maxWidth: 1120, margin: "0 auto", padding: "10px 20px", display: "flex", alignItems: "center", gap: 14, position: "relative" }}>
-          <a href="#" style={{ display: "flex", alignItems: "center", gap: 10, textDecoration: "none", marginRight: "auto" }}>
-            <img src="/favicon.png" alt="Logo Coach Stats" width="34" height="34" style={{ borderRadius: 8 }} />
-            <span style={{ fontFamily: anton, fontSize: 21, color: C.white, letterSpacing: 0.5 }}>
-              COACH<span style={{ color: C.amber }}>STATS</span>
-            </span>
-          </a>
+          <a href="#" aria-label="Coach Stats" style={{ display: "flex", alignItems: "center", textDecoration: "none", marginRight: "auto" }}>
+              <BrandLogo size={34} />
+            </a>
           <nav className={`lp-navlinks${menu ? " open" : ""}`}>
             {links.map(([id, l]) => (
               <a key={id} href={`#${id}`} onClick={() => setMenu(false)}>
@@ -299,11 +295,6 @@ export default function Landing({ onLogin, onSignup, version }) {
               <a href="#schermate" style={{ ...ghost, textDecoration: "none", display: "inline-block", textAlign: "center" }}>
                 Guarda l'app
               </a>
-              {APK_URL && (
-                <a href={APK_URL} style={{ ...ghost, textDecoration: "none", display: "inline-block", textAlign: "center" }}>
-                  ⬇ Scarica per Android
-                </a>
-              )}
             </div>
             <div style={{ color: C.muted, fontSize: 13, marginTop: 16 }}>Piano Base gratuito · Per maggiori di {LEGAL.minAge} anni · Telefono, tablet e PC</div>
           </div>

@@ -2,7 +2,7 @@
   "appId": "com.coachstats",
   "appName": "Coach Stats",
   "webDir": "dist",
-  "backgroundColor": "#122820",
+  "backgroundColor": "#090D16",
   "server": {
     "androidScheme": "https"
   },

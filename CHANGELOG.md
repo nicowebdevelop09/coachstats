@@ -1,5 +1,24 @@
 # Changelog
 
+## 3.0 — 2026-12-20
+### Animazione (nuovo sistema modulare, solo SVG)
+- Intro della home del sito (3,0 s): calcio (cross ad arco) → basket (presa al volo e schiacciata, rimbalzo del ferro, onda) → icona "palla + statistica" e nome Coach Stats. Una volta per sessione, tocca per saltare.
+- Avvio dell'APK: stessa sequenza (3,0 s); chiude solo quando l'accesso è stato verificato. Schermata di caricamento Android scura, senza lampo bianco.
+- Logo compatto animato nell'header del sito (1,2 s una volta, si ripete solo al passaggio/tocco).
+- Movimento ridotto (`prefers-reduced-motion`): resta il solo disegno finale, senza movimento.
+- File: `src/Intro.jsx` (scena, icona, logo, intro/splash).
+
+### Flusso app e sito
+- La home del sito (landing, banner cookie) esiste solo online. Nell'APK: animazione di avvio → accesso → app.
+- Se il sito non ha l'APK: il piano Spark di Firebase vieta i file `.apk`. L'APK viene pubblicato nella release "latest" del repo (privato) a ogni push.
+- Fix workflow: deploy web e APK separati (se uno fallisce, l'altro parte comunque).
+
+### Account
+- "Elimina account" in fondo alla schermata principale (conferma scrivendo ELIMINA). Il server (`api/delete-account.js`) annulla l'abbonamento Stripe, cancella i dati e l'utente.
+- `api/stripe-webhook.js`: non ricrea i dati di un account già eliminato.
+- Privacy Policy aggiornata (cancellazione dall'app).
+
+
 ## 2.3 — 2026-12-20
 - Fix deploy web: la Firebase CLI richiede Node 22 (il workflow usava Node 20).
 - Repo privato: l'APK non passa più dalle release GitHub ma viene pubblicato sul sito (`/CoachStats.apk`) a ogni push; il pulsante "Scarica per Android" e l'avviso di aggiornamento usano quel link.

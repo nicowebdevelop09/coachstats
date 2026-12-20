@@ -17,6 +17,13 @@ async function applySubscription(subscription) {
   const admin = getAdmin();
   const uid = subscription.metadata?.uid;
   if (!uid) return;
+  // account già eliminato (l'annullamento dell'abbonamento genera questo evento): non ricreare i dati
+  try {
+    await admin.auth().getUser(uid);
+  } catch (e) {
+    if (e.code === "auth/user-not-found") return;
+    throw e;
+  }
   const map = priceMap();
   const priceId = subscription.items.data[0]?.price?.id;
   const info = map[priceId];

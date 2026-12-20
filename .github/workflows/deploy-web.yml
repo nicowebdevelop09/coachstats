@@ -1,4 +1,4 @@
-name: Deploy web + APK (Firebase Hosting)
+name: Deploy web (Firebase Hosting)
 
 on:
   push:
@@ -6,13 +6,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  apk:
-    uses: ./.github/workflows/build-apk.yml
-    secrets: inherit
-
   deploy:
-    needs: apk
-    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -25,23 +19,9 @@ jobs:
         env:
           # Dominio Vercel delle API, es. https://coach-stats-2026.vercel.app
           VITE_API_BASE_URL: ${{ secrets.VITE_API_BASE_URL }}
-          # Pulsante "Scarica per Android" sul sito
-          VITE_APK_URL: /CoachStats.apk
-      - name: Scarica l'APK appena compilato nel sito
-        continue-on-error: true
-        uses: actions/download-artifact@v8
-        with:
-          name: CoachStats-apk
-          path: dist
       - name: Scrivi version.json (l'app Android lo legge per avvisare di nuove versioni)
         run: |
-          node -e "
-          const fs = require('fs');
-          const out = { version: require('./package.json').version };
-          if (fs.existsSync('dist/CoachStats.apk')) out.apk = 'https://coachstats-2026.web.app/CoachStats.apk';
-          fs.writeFileSync('dist/version.json', JSON.stringify(out));
-          "
-          ls -la dist
+          node -e "const v=require('./package.json').version; require('fs').writeFileSync('dist/version.json', JSON.stringify({version:v}))"
       - name: Deploy su coachstats-2026.web.app
         uses: FirebaseExtended/action-hosting-deploy@v0
         with:

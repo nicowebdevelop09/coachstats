@@ -17,9 +17,12 @@ import courtBasketballImg from "./assets/court-basketball.png";
 import { Capacitor } from "@capacitor/core";
 import { FirebaseAuthentication } from "@capacitor-firebase/authentication";
 import Landing from "./Landing.jsx";
+import { IntroOverlay } from "./Intro.jsx";
 import { LegalPage, CookieBanner, LEGAL_ROUTES } from "./Legal.jsx";
 import { LEGAL } from "./legalConfig";
 import pkg from "../package.json";
+
+const IS_NATIVE = Capacitor.isNativePlatform(); // true solo dentro l'APK: lì non esiste la home del sito
 
 /* ---------------- piani di abbonamento ---------------- */
 const PLAN_LABELS = { base: "Base", pro: "Pro", premium: "Premium" };
@@ -381,7 +384,7 @@ function UpdateBanner() {
   return (
     <div style={{ background: "#e8a33d", color: "#152e21", padding: "10px 14px", fontSize: 13.5, display: "flex", gap: 10, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}>
       <span>
-        <strong>Nuova versione {info.version}</strong> disponibile.
+        <strong>Nuova versione {info.version}</strong> disponibile{info.apk ? "." : ": scarica il nuovo APK."}
       </span>
       <span style={{ display: "flex", gap: 8 }}>
         {info.apk && (
@@ -398,7 +401,20 @@ function UpdateBanner() {
 }
 
 /* ================= APP ================= */
+/* Avvio: nell'APK parte l'animazione di avvio (3 s) sopra l'app che intanto carica;
+   chiude solo quando l'accesso è stato verificato, così si passa pulito alla schermata giusta. */
 export default function App() {
+  const [splashDone, setSplashDone] = useState(!IS_NATIVE);
+  const [authReady, setAuthReady] = useState(false);
+  return (
+    <>
+      <AppInner onAuthReady={() => setAuthReady(true)} />
+      {!splashDone && <IntroOverlay variant="splash" ready={authReady} onDone={() => setSplashDone(true)} />}
+    </>
+  );
+}
+
+function AppInner({ onAuthReady }) {
   const [user, setUser] = useState(undefined); // undefined = ancora da determinare, null = non loggato
   const [data, setData] = useState(null);
   const [screen, setScreen] = useState("teams"); // teams | roster | matchSetup | match
@@ -408,6 +424,21 @@ export default function App() {
   const [authInfo, setAuthInfo] = useState("");
   const [billing, setBilling] = useState(DEFAULT_BILLING);
   const [route, setRoute] = useState(() => readRoute());
+  const [introSeen, setIntroSeen] = useState(() => {
+    try {
+      return sessionStorage.getItem("cs_intro_seen") === "1";
+    } catch (e) {
+      return false;
+    }
+  });
+  const endIntro = () => {
+    try {
+      sessionStorage.setItem("cs_intro_seen", "1");
+    } catch (e) {
+      /* ignora */
+    }
+    setIntroSeen(true);
+  };
   const pendingAge = useRef(false); // true se l'utente ha appena confermato età/termini nel form di registrazione
   const saveTimer = useRef(null);
 
@@ -420,6 +451,7 @@ export default function App() {
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (u) => {
       setUser(u);
+      if (!u) onAuthReady?.();
       if (u) {
         let d = await fetchCoachData(u.uid);
         if (pendingAge.current && !d.profile?.over18) {
@@ -429,6 +461,7 @@ export default function App() {
         pendingAge.current = false;
         setData(d);
         setScreen("teams");
+        onAuthReady?.();
       } else {
         setData(null);
         setBilling(DEFAULT_BILLING);
@@ -538,6 +571,15 @@ export default function App() {
     setRoute("");
     window.scrollTo(0, 0);
   };
+  // Elimina account: lo fa il server (annulla l'abbonamento, cancella i dati e l'utente), poi si esce.
+  const handleDeleteAccount = async () => {
+    await callApi("delete-account", {});
+    await signOut(auth).catch(() => {});
+    setActiveTeamId(null);
+    setScreen("teams");
+    location.hash = "#/accedi";
+    setAuthInfo("Account eliminato. I tuoi dati sono stati cancellati.");
+  };
   const handleLogout = async () => {
     await signOut(auth);
     goHome();
@@ -554,10 +596,11 @@ export default function App() {
     );
   }
   if (user === undefined) return <FullscreenMsg text="Caricamento…" />;
-  if (!user && route !== "accedi" && route !== "registrati") {
+  if (!user && !IS_NATIVE && route !== "accedi" && route !== "registrati") {
     return (
       <>
         <Landing onLogin={() => (location.hash = "#/accedi")} onSignup={() => (location.hash = "#/registrati")} version={pkg.version} />
+        {!introSeen && <IntroOverlay variant="intro" onDone={endIntro} />}
         <CookieBanner />
       </>
     );
@@ -567,7 +610,7 @@ export default function App() {
       <>
       <LoginScreen
         initialMode={route === "registrati" ? "signup" : "signin"}
-        onBack={goHome}
+        onBack={IS_NATIVE ? undefined : goHome}
         onSignIn={handleSignIn}
         onSignUp={handleSignUp}
         onGoogleSignIn={handleGoogleSignIn}
@@ -678,6 +721,7 @@ export default function App() {
           persist={persist}
           coachName={user.email}
           onLogout={handleLogout}
+          onDeleteAccount={handleDeleteAccount}
           onOpenTeam={(id) => {
             setActiveTeamId(id);
             setScreen("roster");
@@ -1380,12 +1424,13 @@ function StatCard({ label, value, hint }) {
   );
 }
 
-export function TeamsScreen({ data, persist, coachName, onLogout, onOpenTeam, onStartMatch, onResumeMatch, onOpenHistory, billing, onOpenPlans }) {
+export function TeamsScreen({ data, persist, coachName, onLogout, onDeleteAccount, onOpenTeam, onStartMatch, onResumeMatch, onOpenHistory, billing, onOpenPlans }) {
   const [showNew, setShowNew] = useState(false);
   const [name, setName] = useState("");
   const [league, setLeague] = useState("");
   const [sport, setSport] = useState("soccer");
   const [limitMsg, setLimitMsg] = useState("");
+  const [showDelete, setShowDelete] = useState(false);
   const teamLimit = TEAM_LIMIT[billing.plan] ?? 1;
   const atTeamLimit = data.teams.length >= teamLimit;
 
@@ -1597,7 +1642,53 @@ export function TeamsScreen({ data, persist, coachName, onLogout, onOpenTeam, on
         <a href="#/privacy" style={{ color: "#8fab9a" }}>Privacy</a>
         <a href="#/cookie" style={{ color: "#8fab9a" }}>Cookie</a>
         <a href="#/termini" style={{ color: "#8fab9a" }}>Termini</a>
+        <button onClick={() => setShowDelete(true)} style={{ background: "none", border: "none", padding: 0, color: "#c1443b", fontSize: 12, textDecoration: "underline", cursor: "pointer" }}>
+          Elimina account
+        </button>
         <span style={{ marginLeft: "auto" }}>v{pkg.version}</span>
+      </div>
+      {showDelete && <DeleteAccountModal paid={billing.plan !== "base"} onClose={() => setShowDelete(false)} onConfirm={onDeleteAccount} />}
+    </div>
+  );
+}
+
+function DeleteAccountModal({ paid, onClose, onConfirm }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const ok = text.trim().toUpperCase() === "ELIMINA";
+  const go = async () => {
+    if (!ok || busy) return;
+    setBusy(true);
+    setErr("");
+    try {
+      await onConfirm();
+    } catch (e) {
+      setErr(e.message || "Non è stato possibile eliminare l'account. Riprova.");
+      setBusy(false);
+    }
+  };
+  return (
+    <div role="dialog" aria-modal="true" style={{ position: "fixed", inset: 0, zIndex: 3000, background: "rgba(0,0,0,.7)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+      <div style={{ background: "#152e21", border: "1px solid #5c2e26", borderRadius: 14, padding: 22, width: 420, maxWidth: "100%" }}>
+        <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 24, color: "#f5f3ee", marginBottom: 8 }}>
+          ELIMINA <span style={{ color: "#c1443b" }}>ACCOUNT</span>
+        </div>
+        <div style={{ color: "#cfe0d4", fontSize: 13.5, lineHeight: 1.6, marginBottom: 12 }}>
+          Verranno cancellati per sempre il tuo account, le squadre, le rose, le partite e lo storico. L'operazione non si può annullare.
+          {paid && " Anche l'abbonamento attivo verrà annullato subito, senza rimborso del periodo già pagato."} Le fatture restano conservate solo per gli obblighi di legge.
+        </div>
+        <div style={{ color: "#8fab9a", fontSize: 12, marginBottom: 6 }}>Per confermare scrivi ELIMINA</div>
+        <input value={text} onChange={(e) => setText(e.target.value)} autoCapitalize="characters" placeholder="ELIMINA" style={{ width: "100%", padding: "11px 12px", borderRadius: 9, border: "1px solid #3a5c46", background: "#0f2318", color: "#f5f3ee", fontSize: 15, marginBottom: 12 }} />
+        {err && <div style={{ color: "#e8867a", background: "#2e1712", border: "1px solid #5c2e26", borderRadius: 8, padding: "8px 10px", fontSize: 12.5, marginBottom: 12 }}>{err}</div>}
+        <div style={{ display: "flex", gap: 8 }}>
+          <button onClick={go} disabled={!ok || busy} style={{ flex: 1, padding: "11px 0", borderRadius: 9, border: "none", background: ok ? "#c1443b" : "#4a2c2c", color: "#fff", fontWeight: 700 }}>
+            {busy ? "Elimino…" : "Elimina definitivamente"}
+          </button>
+          <button onClick={onClose} disabled={busy} style={{ padding: "11px 16px", borderRadius: 9, border: "1px solid #3a5c46", background: "transparent", color: "#cfe0d4" }}>
+            Annulla
+          </button>
+        </div>
       </div>
     </div>
   );

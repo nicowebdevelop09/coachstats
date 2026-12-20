@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { Capacitor } from "@capacitor/core";
 import { LEGAL } from "./legalConfig";
 
 const C = {
@@ -100,12 +101,12 @@ function Privacy() {
 
       <h2>7. Per quanto tempo conserviamo i dati</h2>
       <p>
-        Conserviamo i dati dell'account e quelli inseriti nell'app finché il tuo account è attivo. Se chiedi la cancellazione, li eliminiamo, salvo ciò che dobbiamo conservare per legge (ad esempio la documentazione contabile, per 10 anni).
+        Conserviamo i dati dell'account e quelli inseriti nell'app finché il tuo account è attivo. Se elimini l'account (o ce lo chiedi), li eliminiamo, salvo ciò che dobbiamo conservare per legge (ad esempio la documentazione contabile, per 10 anni).
       </p>
 
       <h2>8. I tuoi diritti</h2>
       <p>
-        Puoi chiedere accesso, rettifica, cancellazione, limitazione, portabilità dei dati e opporti al trattamento (artt. 15-22 GDPR). Scrivi a <Mail />. Hai anche il diritto di presentare reclamo al Garante per la protezione dei dati personali (garanteprivacy.it).
+        Puoi chiedere accesso, rettifica, cancellazione, limitazione, portabilità dei dati e opporti al trattamento (artt. 15-22 GDPR). Puoi eliminare il tuo account in autonomia dall'app (in fondo alla schermata principale, "Elimina account"): cancelliamo account, squadre, rose e partite e annulliamo l'abbonamento. Per le altre richieste scrivi a <Mail />. Hai anche il diritto di presentare reclamo al Garante per la protezione dei dati personali (garanteprivacy.it).
       </p>
 
       <h2>9. Sicurezza</h2>
@@ -358,7 +359,7 @@ export function CookieBanner() {
     setOpen(false);
   };
 
-  if (!open) return null;
+  if (!open || Capacitor.isNativePlatform()) return null; // nell'app Android non serve: l'avviso è solo per il sito
   return (
     <div
       role="dialog"
