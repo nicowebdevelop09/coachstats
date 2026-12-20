@@ -1,0 +1,3207 @@
+import React, { useState, useEffect, useRef, useCallback } from "react";
+import { auth, db } from "./firebase";
+import {
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
+  signOut,
+  GoogleAuthProvider,
+  signInWithPopup,
+} from "firebase/auth";
+import { doc, getDoc, setDoc, onSnapshot, serverTimestamp } from "firebase/firestore";
+import * as XLSX from "xlsx";
+import courtBasketballImg from "./assets/court-basketball.png";
+
+/* ---------------- piani di abbonamento ---------------- */
+const PLAN_LABELS = { base: "Base", pro: "Pro", premium: "Premium" };
+const TEAM_LIMIT = { base: 1, pro: 3, premium: Infinity };
+const EXPORTS_PER_MONTH = { base: 0, pro: 2, premium: Infinity };
+const STRIPE_PRICES = {
+  pro: { monthly: "price_1TxQNsErElQlkh6NV92kDlH8", annual: "price_1TxQNsErElQlkh6NYFPywWZl" },
+  premium: { monthly: "price_1TxQKkErElQlkh6Nq73rqFH3", annual: "price_1TxQSHErElQlkh6NtsTGvuxA" },
+};
+const ADMIN_EMAILS = ["nico.webdevelop@gmail.com"];
+
+// Base URL delle Vercel Serverless Functions. Se l'app e le API sono sullo stesso
+// dominio (deploy unico su Vercel) puoi lasciarlo vuoto: "/api/..." basta da solo.
+// Se invece l'app resta su Firebase Hosting e le API sono su un dominio Vercel
+// separato, imposta VITE_API_BASE_URL (vedi .env.example) con quel dominio.
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "";
+
+// Chiama un endpoint /api/* passando automaticamente il token Firebase dell'utente
+// loggato (equivalente di quello che faceva prima httpsCallable in automatico).
+async function callApi(path, body) {
+  const user = auth.currentUser;
+  if (!user) throw new Error("Devi essere autenticato.");
+  const idToken = await user.getIdToken();
+  const res = await fetch(`${API_BASE_URL}/api/${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
+    body: JSON.stringify(body || {}),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json.error || "Errore di rete.");
+  return json;
+}
+
+const callCreateCheckoutSession = (data) => callApi("create-checkout-session", data);
+const callCreatePortalSession = () => callApi("create-portal-session", {});
+const callConsumeExport = () => callApi("consume-export", {});
+const callCreateRedemptionCode = (data) => callApi("create-redemption-code", data);
+const callListRedemptionCodes = () => callApi("list-redemption-codes", {});
+const callRedeemCode = (data) => callApi("redeem-code", data);
+
+/* ---------------------------------------------------------
+   COACH STATS — match-day tracker for soccer & basketball
+   Design: stadium scoreboard meets chalkboard tactics board.
+--------------------------------------------------------- */
+
+const FONT_IMPORT =
+  "@import url('https://fonts.googleapis.com/css2?family=Anton&family=Space+Mono:wght@400;700&family=Inter:wght@400;500;600;700&display=swap');";
+
+const SPORTS = {
+  soccer: {
+    label: "Calcio",
+    icon: "⚽",
+    periods: [
+      { id: "1T", label: "1° Tempo" },
+      { id: "2T", label: "2° Tempo" },
+      { id: "ST1", label: "Suppl. 1" },
+      { id: "ST2", label: "Suppl. 2" },
+      { id: "RIG", label: "Rigori" },
+    ],
+    shotTypes: [
+      { id: "WIDE", label: "Fuori", symbol: "▲", color: "#c1443b", made: false, eventLabel: "Tiro Fuori" },
+      { id: "ON_TARGET", label: "In porta", symbol: "▲", color: "#3fae68", made: true, eventLabel: "Tiro in Porta" },
+      { id: "GOAL", label: "Gol", symbol: "★", color: "#3fae68", made: true, eventLabel: "GOL" },
+    ],
+    accuracyLabel: "% Tiri in porta",
+  },
+  basketball: {
+    label: "Basket",
+    icon: "🏀",
+    periods: [
+      { id: "Q1", label: "1° Quarto" },
+      { id: "Q2", label: "2° Quarto" },
+      { id: "Q3", label: "3° Quarto" },
+      { id: "Q4", label: "4° Quarto" },
+      { id: "OT", label: "Supplementare" },
+    ],
+    shotTypes: [
+      { id: "M2", label: "2pt segnato", symbol: "▲", color: "#3fae68", made: true, eventLabel: "Canestro da 2" },
+      { id: "X2", label: "2pt sbagliato", symbol: "▲", color: "#c1443b", made: false, eventLabel: "Errore da 2" },
+      { id: "M3", label: "3pt segnato", symbol: "★", color: "#3fae68", made: true, eventLabel: "Canestro da 3" },
+      { id: "X3", label: "3pt sbagliato", symbol: "▲", color: "#c1443b", made: false, eventLabel: "Errore da 3" },
+      { id: "FT", label: "Tiro libero", symbol: "▲", color: "#3fae68", made: true, eventLabel: "Tiro Libero" },
+    ],
+    accuracyLabel: "% Tiri a segno",
+  },
+};
+
+const POSITIONS = {
+  soccer: ["Portiere", "Difensore", "Centrocampista", "Attaccante"],
+  basketball: ["Playmaker", "Guardia", "Ala", "Centro"],
+};
+
+function sortPlayers(list, sport) {
+  const byNumber = (a, b) => (parseInt(a.number, 10) || 9999) - (parseInt(b.number, 10) || 9999);
+  if (sport === "soccer") {
+    const order = POSITIONS.soccer;
+    return [...list].sort((a, b) => {
+      const ra = order.indexOf(a.position);
+      const rb = order.indexOf(b.position);
+      const roleA = ra === -1 ? order.length : ra;
+      const roleB = rb === -1 ? order.length : rb;
+      if (roleA !== roleB) return roleA - roleB;
+      return byNumber(a, b);
+    });
+  }
+  return [...list].sort(byNumber);
+}
+
+const emptyShots = (sport) => {
+  const o = {};
+  SPORTS[sport].shotTypes.forEach((s) => (o[s.id] = 0));
+  return o;
+};
+
+const newPlayer = (sport, number, name, position) => ({
+  id: "p_" + Math.random().toString(36).slice(2, 10),
+  number,
+  name,
+  position,
+  onPitch: false,
+  secondsPlayed: 0,
+  shots: emptyShots(sport),
+  ballsLost: 0,
+  ballsRecovered: 0,
+  foulsCommitted: 0,
+  foulsSuffered: 0,
+  yellow: 0,
+  red: 0,
+  saves: 0,
+  assists: 0,
+});
+
+const newMatch = (sport) => ({
+  opponent: "",
+  periodIndex: 0,
+  elapsed: SPORTS[sport].periods.reduce((a, p) => ({ ...a, [p.id]: 0 }), {}),
+  running: false,
+  periodStatus: SPORTS[sport].periods.reduce((a, p) => ({ ...a, [p.id]: "pending" }), {}),
+  shotEvents: [],
+  opponentGoals: 0,
+  penalties: { our: [], opp: [] },
+  matchEnded: false,
+  events: [],
+  matchDate: null,
+  startTime: null,
+  endTime: null,
+});
+
+// which periods can follow the ended period at a given index, per sport
+const NEXT_OPTIONS = {
+  soccer: {
+    0: [{ index: 1, label: "Inizia 2° Tempo" }],
+    1: [
+      { index: 2, label: "Supplementari" },
+      { index: 4, label: "Vai ai Rigori" },
+    ],
+    2: [
+      { index: 3, label: "Inizia Supplementare 2" },
+      { index: 4, label: "Vai ai Rigori" },
+    ],
+    3: [{ index: 4, label: "Vai ai Rigori" }],
+  },
+  basketball: {
+    0: [{ index: 1, label: "Inizia 2° Quarto" }],
+    1: [{ index: 2, label: "Inizia 3° Quarto" }],
+    2: [{ index: 3, label: "Inizia 4° Quarto" }],
+    3: [{ index: 4, label: "Supplementare" }],
+  },
+};
+
+const OPP_SCORE_CFG = {
+  soccer: { label: "Gol avversario", increments: [1] },
+  basketball: { label: "Punti avversario", increments: [1, 2, 3] },
+};
+
+// fixed court position of the free-throw spot (matches the circle drawn in CourtLines), in % of the surface
+const FT_SPOT = { x: 50, y: 75 };
+
+const fmt = (secs) => {
+  const m = Math.floor(secs / 60)
+    .toString()
+    .padStart(2, "0");
+  const s = Math.floor(secs % 60)
+    .toString()
+    .padStart(2, "0");
+  return `${m}:${s}`;
+};
+
+const pad2 = (n) => n.toString().padStart(2, "0");
+const dateStr = (d) => `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`;
+const timeStr = (d) => `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+function generateReportWorkbook(team, match, players, ourScore) {
+  const isSoccer = team.sport === "soccer";
+  const madeKeys = isSoccer ? ["ON_TARGET", "GOAL"] : ["M2", "M3", "FT"];
+
+  const rows = [];
+  rows.push(["COACH STATS — REPORT PARTITA"]);
+  rows.push(["PARTITA", `${team.name} vs ${match.opponent || "Avversario"}`]);
+  rows.push(["CAMPIONATO", team.league || "-"]);
+  rows.push(["SPORT", isSoccer ? "Calcio" : "Basket"]);
+  rows.push(["STATO", match.matchEnded ? "CONCLUSA" : "IN CORSO"]);
+  rows.push(["RISULTATO FINALE", `${ourScore} - ${match.opponentGoals || 0}`]);
+  rows.push(["DATA", match.matchDate || "-"]);
+  rows.push(["ORA INIZIO", match.startTime || "-"]);
+  rows.push(["ORA FINE", match.endTime || "-"]);
+  rows.push([]);
+
+  rows.push(["STATISTICHE COMPRENSIVE PER GIOCATORI"]);
+  const header = isSoccer
+    ? [
+        "Numero", "Nome", "Ruolo", "Stato", "Minuti Giocati",
+        "Tiri Totali", "Tiri Fuori", "Tiri in Porta", "Gol", "Shot Accuracy",
+        "Assist", "Parate", "Gol Subiti (portiere)",
+        "Palle Recuperate", "Palle Perse", "Falli Commessi", "Falli Subiti",
+        "Ammonizioni", "Espulsioni",
+      ]
+    : [
+        "Numero", "Nome", "Ruolo", "Stato", "Minuti Giocati",
+        "2pt Segnati", "2pt Sbagliati", "3pt Segnati", "3pt Sbagliati", "Liberi Segnati",
+        "Tiri Totali", "Shot Accuracy", "Punti Totali",
+        "Palle Recuperate", "Palle Perse", "Falli Commessi", "Falli Subiti",
+      ];
+  rows.push(header);
+  sortPlayers(players, team.sport).forEach((p) => {
+    const total = Object.values(p.shots).reduce((a, b) => a + b, 0);
+    const made = madeKeys.reduce((a, k) => a + (p.shots[k] || 0), 0);
+    const pct = total ? Math.round((made / total) * 100) : 0;
+    const minutes = Math.round(p.secondsPlayed / 60);
+    const status = p.onPitch ? "In Campo" : "Panchina";
+    const isKeeper = isSoccer && p.position === "Portiere";
+    const concededByThisKeeper = isKeeper
+      ? (match.events || []).filter((ev) => ev.type === "Gol Subito" && ev.player === p.name).length
+      : "";
+    rows.push(
+      isSoccer
+        ? [
+            p.number, p.name, p.position, status, minutes,
+            total, p.shots.WIDE || 0, p.shots.ON_TARGET || 0, p.shots.GOAL || 0, `${pct}%`,
+            p.assists || 0, isKeeper ? p.saves || 0 : "", concededByThisKeeper,
+            p.ballsRecovered, p.ballsLost, p.foulsCommitted, p.foulsSuffered,
+            p.yellow, p.red,
+          ]
+        : [
+            p.number, p.name, p.position, status, minutes,
+            p.shots.M2 || 0, p.shots.X2 || 0, p.shots.M3 || 0, p.shots.X3 || 0, p.shots.FT || 0,
+            total, `${pct}%`, (p.shots.M2 || 0) * 2 + (p.shots.M3 || 0) * 3 + (p.shots.FT || 0),
+            p.ballsRecovered, p.ballsLost, p.foulsCommitted, p.foulsSuffered,
+          ]
+    );
+  });
+  rows.push([]);
+
+  rows.push(["TIRI REGISTRATI (posizione sul campo)"]);
+  rows.push(["#", "Giocatore", "Esito", "Periodo", "Posizione X (%)", "Posizione Y (%)"]);
+  const shotTypeLabel = {};
+  (SPORTS[team.sport].shotTypes || []).forEach((st) => (shotTypeLabel[st.id] = st.label));
+  const playerNameById = {};
+  players.forEach((p) => (playerNameById[p.id] = `#${p.number} ${p.name}`));
+  (match.shotEvents || []).forEach((ev, i) => {
+    rows.push([i + 1, playerNameById[ev.playerId] || "-", shotTypeLabel[ev.type] || ev.type, ev.periodId || "-", Math.round(ev.x), Math.round(ev.y)]);
+  });
+  rows.push([]);
+
+  rows.push(["CRONOLOGIA E SEQUENZA CRONOLOGICA DEGLI EVENTI"]);
+  rows.push(["Minuto", "Secondo", "Evento", "Giocatore", "Dettagli"]);
+  (match.events || []).forEach((ev) => {
+    rows.push([ev.minute, ev.second, ev.type, ev.player, ev.details || ""]);
+  });
+
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws["!cols"] = header.map(() => ({ wch: 16 }));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "Report");
+  return wb;
+}
+
+function downloadWorkbook(filename, wb) {
+  const wbout = XLSX.write(wb, { bookType: "xlsx", type: "array" });
+  const blob = new Blob([wbout], { type: "application/octet-stream" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+/* ---------------- dati coach su Firestore ---------------- */
+const DEFAULT_APP_DATA = { teams: [], rosters: {}, matches: {}, matchHistory: {} };
+const DEFAULT_BILLING = { plan: "base", billingCycle: null, subscriptionStatus: null, exportCount: 0, exportCountMonth: "" };
+
+async function fetchCoachData(uid) {
+  const snap = await getDoc(doc(db, "coaches", uid));
+  if (!snap.exists()) return DEFAULT_APP_DATA;
+  const raw = snap.data()?.payload;
+  if (!raw) return DEFAULT_APP_DATA;
+  try {
+    return JSON.parse(raw);
+  } catch (e) {
+    return DEFAULT_APP_DATA;
+  }
+}
+async function saveCoachData(uid, data) {
+  try {
+    // merge:true è fondamentale: non deve mai toccare/cancellare il campo "billing",
+    // che è di competenza esclusiva delle Cloud Functions.
+    await setDoc(doc(db, "coaches", uid), { payload: JSON.stringify(data), updatedAt: serverTimestamp() }, { merge: true });
+  } catch (e) {
+    console.error("Firestore save error", e);
+  }
+}
+function watchBilling(uid, callback) {
+  return onSnapshot(doc(db, "coaches", uid), (snap) => {
+    callback({ ...DEFAULT_BILLING, ...(snap.data()?.billing || {}) });
+  });
+}
+
+function authErrorMessage(code) {
+  const map = {
+    "auth/email-already-in-use": "Questa email è già registrata. Prova ad accedere invece.",
+    "auth/user-not-found": "Nessun account trovato con questa email.",
+    "auth/wrong-password": "Password errata.",
+    "auth/invalid-credential": "Email o password errati.",
+    "auth/weak-password": "La password deve avere almeno 6 caratteri.",
+    "auth/invalid-email": "Email non valida.",
+    "auth/too-many-requests": "Troppi tentativi, riprova più tardi.",
+    "auth/popup-closed-by-user": "Finestra di accesso Google chiusa prima di completare il login.",
+  };
+  return map[code] || "Si è verificato un errore. Riprova.";
+}
+
+/* ================= APP ================= */
+export default function App() {
+  const [user, setUser] = useState(undefined); // undefined = ancora da determinare, null = non loggato
+  const [data, setData] = useState(null);
+  const [screen, setScreen] = useState("teams"); // teams | roster | matchSetup | match
+  const [activeTeamId, setActiveTeamId] = useState(null);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState("");
+  const [authInfo, setAuthInfo] = useState("");
+  const [billing, setBilling] = useState(DEFAULT_BILLING);
+  const saveTimer = useRef(null);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (u) => {
+      setUser(u);
+      if (u) {
+        setData(await fetchCoachData(u.uid));
+        setScreen("teams");
+      } else {
+        setData(null);
+        setBilling(DEFAULT_BILLING);
+      }
+    });
+    return unsub;
+  }, []);
+
+  // ascolta in tempo reale il piano dell'utente (cambia quando Stripe conferma un pagamento)
+  useEffect(() => {
+    if (!user) return;
+    const unsub = watchBilling(user.uid, setBilling);
+    return unsub;
+  }, [user]);
+
+  const persist = useCallback(
+    (next) => {
+      setData(next);
+      if (!user) return;
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+      saveTimer.current = setTimeout(() => saveCoachData(user.uid, next), 300);
+    },
+    [user]
+  );
+
+  const handleSignUp = async (email, password) => {
+    setAuthError("");
+    setAuthInfo("");
+    setAuthBusy(true);
+    try {
+      await createUserWithEmailAndPassword(auth, email, password);
+    } catch (e) {
+      setAuthError(authErrorMessage(e.code));
+    }
+    setAuthBusy(false);
+  };
+  const handleSignIn = async (email, password) => {
+    setAuthError("");
+    setAuthInfo("");
+    setAuthBusy(true);
+    try {
+      await signInWithEmailAndPassword(auth, email, password);
+    } catch (e) {
+      setAuthError(authErrorMessage(e.code));
+    }
+    setAuthBusy(false);
+  };
+  const handleGoogleSignIn = async () => {
+    setAuthError("");
+    setAuthInfo("");
+    setAuthBusy(true);
+    try {
+      await signInWithPopup(auth, new GoogleAuthProvider());
+    } catch (e) {
+      setAuthError(authErrorMessage(e.code));
+    }
+    setAuthBusy(false);
+  };
+  const handlePasswordReset = async (email) => {
+    setAuthError("");
+    setAuthInfo("");
+    if (!email.trim()) {
+      setAuthError("Inserisci la tua email qui sopra, poi tocca di nuovo \"Password dimenticata\".");
+      return;
+    }
+    setAuthBusy(true);
+    try {
+      await sendPasswordResetEmail(auth, email.trim());
+      setAuthInfo("Ti abbiamo inviato un'email con il link per reimpostare la password. Controlla anche lo spam.");
+    } catch (e) {
+      setAuthError(authErrorMessage(e.code));
+    }
+    setAuthBusy(false);
+  };
+  const handleLogout = async () => {
+    await signOut(auth);
+    setActiveTeamId(null);
+    setScreen("teams");
+  };
+
+  if (user === undefined) return <FullscreenMsg text="Caricamento…" />;
+  if (!user) {
+    return (
+      <LoginScreen
+        onSignIn={handleSignIn}
+        onSignUp={handleSignUp}
+        onGoogleSignIn={handleGoogleSignIn}
+        onPasswordReset={handlePasswordReset}
+        loading={authBusy}
+        error={authError}
+        info={authInfo}
+      />
+    );
+  }
+  if (!data) return <FullscreenMsg text="Caricamento…" />;
+
+  const activeTeam = data.teams.find((t) => t.id === activeTeamId);
+
+  const startMatchSetup = (teamId) => {
+    setActiveTeamId(teamId);
+    setScreen("matchSetup");
+  };
+
+  const resumeMatch = (teamId) => {
+    setActiveTeamId(teamId);
+    setScreen("match");
+  };
+
+  const confirmMatchSetup = (teamId, { opponent, statusMap }) => {
+    const roster = data.rosters[teamId] || [];
+    const team_ = data.teams.find((t) => t.id === teamId);
+    const updatedRoster = roster.map((p) => ({
+      ...p,
+      onPitch: statusMap[p.id] === "titolare",
+      secondsPlayed: 0,
+      shots: emptyShots(team_.sport),
+      ballsLost: 0,
+      ballsRecovered: 0,
+      foulsCommitted: 0,
+      foulsSuffered: 0,
+      yellow: 0,
+      red: 0,
+      saves: 0,
+      assists: 0,
+    }));
+    const absentIds = roster.filter((p) => statusMap[p.id] === "assente").map((p) => p.id);
+    const freshMatch = { ...newMatch(team_.sport), opponent, absentIds };
+    persist({
+      ...data,
+      rosters: { ...data.rosters, [teamId]: updatedRoster },
+      matches: { ...data.matches, [teamId]: freshMatch },
+    });
+    setActiveTeamId(teamId);
+    setScreen("match");
+  };
+
+  const openHistory = (teamId) => {
+    setActiveTeamId(teamId);
+    setScreen("history");
+  };
+
+  return (
+    <div style={{ minHeight: "100vh", background: "#122820", fontFamily: "'Inter', sans-serif" }}>
+      <style>{`
+        * { box-sizing: border-box; }
+        ${FONT_IMPORT}
+        html, body { margin:0; }
+        body { -webkit-tap-highlight-color: transparent; overscroll-behavior-y: none; }
+        ::-webkit-scrollbar { width: 8px; height:8px; }
+        ::-webkit-scrollbar-thumb { background:#3a5c46; border-radius:4px; }
+        button { font-family: inherit; cursor:pointer; touch-action: manipulation; }
+        button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #e8a33d; outline-offset:2px; }
+        input, select { touch-action: manipulation; }
+
+        /* touch targets: minimo 40px sui dispositivi touch, come da linee guida tablet/telefono */
+        @media (hover: none) and (pointer: coarse) {
+          button { min-height: 40px; }
+        }
+
+        /* telefono verticale: riduci i margini laterali per guadagnare spazio */
+        @media (max-width: 480px) {
+          .cs-container { padding-left: 10px !important; padding-right: 10px !important; }
+        }
+
+        /* telefono orizzontale / tablet con poca altezza: riduci i padding verticali */
+        @media (orientation: landscape) and (max-height: 480px) {
+          .cs-container { padding-top: 8px !important; padding-bottom: 24px !important; }
+          .cs-field-col { flex-basis: 300px !important; }
+        }
+      `}</style>
+
+      {screen === "teams" && (
+        <TeamsScreen
+          data={data}
+          persist={persist}
+          coachName={user.email}
+          onLogout={handleLogout}
+          onOpenTeam={(id) => {
+            setActiveTeamId(id);
+            setScreen("roster");
+          }}
+          onStartMatch={startMatchSetup}
+          onResumeMatch={resumeMatch}
+          onOpenHistory={openHistory}
+          billing={billing}
+          onOpenPlans={() => setScreen("plans")}
+        />
+      )}
+      {screen === "roster" && activeTeam && (
+        <RosterScreen
+          data={data}
+          persist={persist}
+          team={activeTeam}
+          onBack={() => setScreen("teams")}
+          onStartMatch={() => startMatchSetup(activeTeam.id)}
+        />
+      )}
+      {screen === "matchSetup" && activeTeam && (
+        <MatchSetupScreen
+          data={data}
+          team={activeTeam}
+          onBack={() => setScreen("teams")}
+          onConfirm={(setup) => confirmMatchSetup(activeTeam.id, setup)}
+        />
+      )}
+      {screen === "match" && activeTeam && (
+        <MatchScreen data={data} persist={persist} team={activeTeam} onBack={() => setScreen("teams")} billing={billing} onOpenPlans={() => setScreen("plans")} />
+      )}
+      {screen === "history" && activeTeam && (
+        <MatchHistoryScreen data={data} team={activeTeam} onBack={() => setScreen("teams")} billing={billing} onOpenPlans={() => setScreen("plans")} />
+      )}
+      {screen === "plans" && <PlansScreen billing={billing} onBack={() => setScreen("teams")} coachEmail={user.email} />}
+    </div>
+  );
+}
+
+/* ================= PIANI DI ABBONAMENTO ================= */
+function PlansScreen({ billing, onBack, coachEmail }) {
+  const [cycle, setCycle] = useState("monthly");
+  const [busyPlan, setBusyPlan] = useState(null);
+  const [error, setError] = useState("");
+
+  const [redeemInput, setRedeemInput] = useState("");
+  const [redeemBusy, setRedeemBusy] = useState(false);
+  const [redeemMsg, setRedeemMsg] = useState("");
+
+  const isAdmin = ADMIN_EMAILS.includes(coachEmail);
+  const [adminPlan, setAdminPlan] = useState("pro");
+  const [adminCycle, setAdminCycle] = useState("monthly");
+  const [adminQty, setAdminQty] = useState(1);
+  const [adminNote, setAdminNote] = useState("");
+  const [adminBusy, setAdminBusy] = useState(false);
+  const [generatedCodes, setGeneratedCodes] = useState([]);
+  const [codeHistory, setCodeHistory] = useState([]);
+  const [historyOpen, setHistoryOpen] = useState(false);
+
+  const redeem = async () => {
+    if (!redeemInput.trim()) return;
+    setRedeemMsg("");
+    setRedeemBusy(true);
+    try {
+      const res = await callRedeemCode({ code: redeemInput.trim() });
+      if (res.ok) {
+        setRedeemMsg(`Codice attivato! Piano ${PLAN_LABELS[res.plan]} attivo fino al ${new Date(res.until).toLocaleDateString("it-IT")}.`);
+        setRedeemInput("");
+      } else {
+        const reasons = { not_found: "Codice non valido.", already_used: "Questo codice è già stato usato." };
+        setRedeemMsg(reasons[res.reason] || "Codice non valido.");
+      }
+    } catch (e) {
+      setRedeemMsg(e.message || "Errore durante il riscatto del codice.");
+    }
+    setRedeemBusy(false);
+  };
+
+  const generateCodes = async () => {
+    setAdminBusy(true);
+    setGeneratedCodes([]);
+    try {
+      const res = await callCreateRedemptionCode({ plan: adminPlan, cycle: adminCycle, quantity: adminQty, note: adminNote });
+      setGeneratedCodes(res.codes || []);
+    } catch (e) {
+      setError(e.message || "Errore nella generazione dei codici.");
+    }
+    setAdminBusy(false);
+  };
+
+  const loadHistory = async () => {
+    setHistoryOpen(true);
+    try {
+      const res = await callListRedemptionCodes();
+      setCodeHistory(res.codes || []);
+    } catch (e) {
+      setError(e.message || "Errore nel caricamento dello storico codici.");
+    }
+  };
+
+  const plans = [
+    {
+      id: "base",
+      name: "Base",
+      tagline: "Per iniziare a tracciare la tua squadra",
+      priceMonthly: 0,
+      priceAnnual: 0,
+      features: ["1 squadra", "Partita corrente completa (cronometro, tiri, cambi, cartellini)", "Nessuno storico partite", "Nessun export"],
+    },
+    {
+      id: "pro",
+      name: "Pro",
+      tagline: "Per chi segue più squadre durante la stagione",
+      priceMonthly: 4.99,
+      priceAnnual: 50.99,
+      features: ["Fino a 3 squadre", "Storico partite completo", "2 export Excel al mese", "Tutto quanto in Base"],
+    },
+    {
+      id: "premium",
+      name: "Premium",
+      tagline: "Per società e staff strutturati",
+      priceMonthly: 9.99,
+      priceAnnual: 99.99,
+      features: ["Squadre illimitate", "Storico partite completo", "Export Excel illimitati", "Statistiche aggregate stagionali", "Accesso condiviso con un vice-allenatore", "Tutto quanto in Pro"],
+    },
+  ];
+
+  const subscribe = async (planId) => {
+    setError("");
+    const priceId = STRIPE_PRICES[planId]?.[cycle];
+    if (!priceId) {
+      setError("Piano non ancora configurato. Riprova più tardi.");
+      return;
+    }
+    setBusyPlan(planId);
+    try {
+      const res = await callCreateCheckoutSession({ priceId });
+      window.location.href = res.url;
+    } catch (e) {
+      setError(e.message || "Errore durante l'apertura del pagamento.");
+      setBusyPlan(null);
+    }
+  };
+
+  const manageBilling = async () => {
+    setError("");
+    setBusyPlan("manage");
+    try {
+      const res = await callCreatePortalSession();
+      window.location.href = res.url;
+    } catch (e) {
+      setError(e.message || "Errore durante l'apertura del portale abbonamento.");
+      setBusyPlan(null);
+    }
+  };
+
+  return (
+    <div className="cs-container" style={{ maxWidth: 980, margin: "0 auto", padding: "28px 20px 60px" }}>
+      <button onClick={onBack} style={backBtnStyle}>
+        ← Squadre
+      </button>
+      <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 30, color: "#f5f3ee", margin: "10px 0 4px" }}>
+        SCEGLI IL TUO <span style={{ color: "#e8a33d" }}>PIANO</span>
+      </div>
+      <div style={{ color: "#8fab9a", fontSize: 13.5, marginBottom: 20 }}>
+        Piano attuale: <strong style={{ color: "#f5f3ee" }}>{PLAN_LABELS[billing.plan]}</strong>
+        {billing.plan !== "base" && billing.subscriptionStatus && ` · stato: ${billing.subscriptionStatus}`}
+      </div>
+
+      {billing.plan !== "base" && (
+        <button
+          disabled={busyPlan === "manage"}
+          onClick={manageBilling}
+          style={{ marginBottom: 20, padding: "10px 16px", borderRadius: 8, border: "1px solid #3a5c46", background: "transparent", color: "#cfe0d4", fontSize: 13, fontWeight: 700 }}
+        >
+          {busyPlan === "manage" ? "Apertura…" : "Gestisci abbonamento (fattura, disdetta, metodo di pagamento)"}
+        </button>
+      )}
+
+      <div style={{ display: "inline-flex", gap: 4, background: "#0f2318", borderRadius: 10, padding: 4, marginBottom: 22 }}>
+        {[
+          { id: "monthly", label: "Mensile" },
+          { id: "annual", label: "Annuale (risparmi 2 mesi)" },
+        ].map((c) => (
+          <button
+            key={c.id}
+            onClick={() => setCycle(c.id)}
+            style={{
+              padding: "9px 16px",
+              borderRadius: 7,
+              border: "none",
+              background: cycle === c.id ? "#e8a33d" : "transparent",
+              color: cycle === c.id ? "#152e21" : "#8fab9a",
+              fontWeight: 700,
+              fontSize: 13,
+            }}
+          >
+            {c.label}
+          </button>
+        ))}
+      </div>
+
+      {error && (
+        <div style={{ color: "#e8867a", background: "#2e1712", border: "1px solid #5c2e26", borderRadius: 8, padding: "10px 12px", fontSize: 13, marginBottom: 18 }}>
+          {error}
+        </div>
+      )}
+
+      {/* RISCATTA CODICE PREPAGATO — per chi ha pagato in contanti */}
+      <div style={{ background: "#152e21", border: "1px solid #2c4a37", borderRadius: 12, padding: "16px 18px", marginBottom: 22 }}>
+        <div style={{ color: "#f5f3ee", fontWeight: 700, fontSize: 14, marginBottom: 8 }}>Hai un codice prepagato?</div>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <input
+            value={redeemInput}
+            onChange={(e) => setRedeemInput(e.target.value.toUpperCase())}
+            placeholder="es. CS-XXXX-XXXX"
+            style={{
+              flex: "1 1 220px",
+              padding: "10px 12px",
+              borderRadius: 8,
+              border: "1px solid #3a5c46",
+              background: "#0f2318",
+              color: "#f5f3ee",
+              fontFamily: "'Space Mono', monospace",
+              fontSize: 13,
+            }}
+          />
+          <button
+            disabled={redeemBusy || !redeemInput.trim()}
+            onClick={redeem}
+            style={{ padding: "10px 18px", borderRadius: 8, border: "none", background: "#3fae68", color: "#0f2318", fontWeight: 700, fontSize: 13 }}
+          >
+            {redeemBusy ? "Verifica…" : "Attiva"}
+          </button>
+        </div>
+        {redeemMsg && <div style={{ color: "#cfe0d4", fontSize: 12.5, marginTop: 8 }}>{redeemMsg}</div>}
+      </div>
+
+      {/* PANNELLO ADMIN — genera codici da vendere per contanti (visibile solo a te) */}
+      {isAdmin && (
+        <div style={{ background: "#1c2e1e", border: "1px solid #3fae68", borderRadius: 12, padding: "16px 18px", marginBottom: 26 }}>
+          <div style={{ color: "#3fae68", fontWeight: 700, fontSize: 14, marginBottom: 10 }}>⚙ Genera codici prepagati (admin)</div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+            <select
+              value={adminPlan}
+              onChange={(e) => setAdminPlan(e.target.value)}
+              style={{ padding: "9px 10px", borderRadius: 8, border: "1px solid #3a5c46", background: "#0f2318", color: "#f5f3ee", fontSize: 13 }}
+            >
+              <option value="pro">Pro</option>
+              <option value="premium">Premium</option>
+            </select>
+            <select
+              value={adminCycle}
+              onChange={(e) => setAdminCycle(e.target.value)}
+              style={{ padding: "9px 10px", borderRadius: 8, border: "1px solid #3a5c46", background: "#0f2318", color: "#f5f3ee", fontSize: 13 }}
+            >
+              <option value="monthly">1 mese</option>
+              <option value="annual">1 anno</option>
+            </select>
+            <input
+              type="number"
+              min={1}
+              max={50}
+              value={adminQty}
+              onChange={(e) => setAdminQty(Math.min(50, Math.max(1, parseInt(e.target.value, 10) || 1)))}
+              style={{ width: 70, padding: "9px 10px", borderRadius: 8, border: "1px solid #3a5c46", background: "#0f2318", color: "#f5f3ee", fontSize: 13 }}
+            />
+            <input
+              value={adminNote}
+              onChange={(e) => setAdminNote(e.target.value)}
+              placeholder="Nota (es. nome cliente)"
+              style={{ flex: "1 1 160px", padding: "9px 10px", borderRadius: 8, border: "1px solid #3a5c46", background: "#0f2318", color: "#f5f3ee", fontSize: 13 }}
+            />
+            <button
+              disabled={adminBusy}
+              onClick={generateCodes}
+              style={{ padding: "9px 16px", borderRadius: 8, border: "none", background: "#e8a33d", color: "#152e21", fontWeight: 700, fontSize: 13 }}
+            >
+              {adminBusy ? "Genero…" : "Genera"}
+            </button>
+          </div>
+
+          {generatedCodes.length > 0 && (
+            <div style={{ background: "#0f2318", borderRadius: 8, padding: 12, marginBottom: 10 }}>
+              <div style={{ color: "#8fab9a", fontSize: 11.5, marginBottom: 6 }}>Codici generati (copiali prima di uscire, non verranno mostrati di nuovo qui):</div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                {generatedCodes.map((c) => (
+                  <span key={c} style={{ fontFamily: "'Space Mono', monospace", background: "#152e21", border: "1px solid #3a5c46", borderRadius: 6, padding: "5px 9px", color: "#e8a33d", fontSize: 12.5 }}>
+                    {c}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <button onClick={loadHistory} style={{ background: "none", border: "none", color: "#8fab9a", fontSize: 12, textDecoration: "underline", padding: 0 }}>
+            {historyOpen ? "Aggiorna storico codici" : "Vedi storico codici generati"}
+          </button>
+          {historyOpen && (
+            <div style={{ marginTop: 10, maxHeight: 220, overflowY: "auto", display: "grid", gap: 6 }}>
+              {codeHistory.length === 0 && <div style={{ color: "#6d8a78", fontSize: 12 }}>Nessun codice generato finora.</div>}
+              {codeHistory.map((c) => (
+                <div
+                  key={c.code}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    gap: 8,
+                    fontSize: 12,
+                    color: c.used ? "#6d8a78" : "#cfe0d4",
+                    borderBottom: "1px solid #2c4a37",
+                    paddingBottom: 5,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <span style={{ fontFamily: "'Space Mono', monospace" }}>{c.code}</span>
+                  <span>
+                    {PLAN_LABELS[c.plan]} · {c.cycle === "monthly" ? "1 mese" : "1 anno"} {c.note ? `· ${c.note}` : ""} · {c.used ? "usato" : "disponibile"}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 14 }}>
+        {plans.map((p) => {
+          const isCurrent = billing.plan === p.id;
+          const price = cycle === "monthly" ? p.priceMonthly : p.priceAnnual;
+          return (
+            <div
+              key={p.id}
+              style={{
+                background: "#152e21",
+                border: isCurrent ? "2px solid #e8a33d" : "1px solid #2c4a37",
+                borderRadius: 14,
+                padding: "20px 18px",
+                display: "flex",
+                flexDirection: "column",
+              }}
+            >
+              <div style={{ color: "#f5f3ee", fontWeight: 700, fontSize: 18, marginBottom: 2 }}>{p.name}</div>
+              <div style={{ color: "#8fab9a", fontSize: 12.5, marginBottom: 14 }}>{p.tagline}</div>
+              <div style={{ color: "#e8a33d", fontFamily: "'Space Mono', monospace", fontSize: 28, fontWeight: 700, marginBottom: 4 }}>
+                {price === 0 ? "Gratis" : `€${price}`}
+                {price !== 0 && <span style={{ fontSize: 13, color: "#8fab9a", fontWeight: 400 }}>{cycle === "monthly" ? "/mese" : "/anno"}</span>}
+              </div>
+              <div style={{ display: "grid", gap: 7, margin: "14px 0 18px" }}>
+                {p.features.map((f) => (
+                  <div key={f} style={{ color: "#cfe0d4", fontSize: 12.5, display: "flex", gap: 7 }}>
+                    <span style={{ color: "#3fae68" }}>✓</span> {f}
+                  </div>
+                ))}
+              </div>
+              <div style={{ marginTop: "auto" }}>
+                {isCurrent ? (
+                  <div style={{ textAlign: "center", padding: "10px 0", borderRadius: 8, border: "1px solid #3a5c46", color: "#8fab9a", fontSize: 13, fontWeight: 700 }}>
+                    Piano attuale
+                  </div>
+                ) : p.id === "base" ? (
+                  <div style={{ textAlign: "center", padding: "10px 0", color: "#6d8a78", fontSize: 12 }}>
+                    Passa a un piano superiore per sbloccare altre funzioni
+                  </div>
+                ) : (
+                  <button
+                    disabled={busyPlan === p.id}
+                    onClick={() => subscribe(p.id)}
+                    style={{ width: "100%", padding: "11px 0", borderRadius: 8, border: "none", background: "#e8a33d", color: "#152e21", fontWeight: 700, fontSize: 13.5 }}
+                  >
+                    {busyPlan === p.id ? "Apertura pagamento…" : `Passa a ${p.name}`}
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function FullscreenMsg({ text }) {
+  return (
+    <div
+      style={{
+        minHeight: "100vh",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        background: "#122820",
+        color: "#f5f3ee",
+        fontFamily: "'Inter', sans-serif",
+      }}
+    >
+      {text}
+    </div>
+  );
+}
+
+/* ================= LOGIN ================= */
+function LoginScreen({ onSignIn, onSignUp, onGoogleSignIn, onPasswordReset, loading, error, info }) {
+  const [mode, setMode] = useState("signin"); // signin | signup
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+
+  const inputStyle = {
+    width: "100%",
+    marginTop: 8,
+    marginBottom: 16,
+    padding: "12px 14px",
+    borderRadius: 10,
+    border: "1px solid #3a5c46",
+    background: "#0f2318",
+    color: "#f5f3ee",
+    fontSize: 15,
+  };
+  const labelStyle = { color: "#cfe0d4", fontSize: 12, fontWeight: 600, letterSpacing: 0.5 };
+
+  const submit = () => {
+    if (!email.trim() || !password || loading) return;
+    if (mode === "signin") onSignIn(email.trim(), password);
+    else onSignUp(email.trim(), password);
+  };
+
+  return (
+    <div
+      style={{
+        minHeight: "100vh",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        background: "radial-gradient(circle at 30% 20%, #1c3e2c 0%, #0f2318 65%, #0a1a12 100%)",
+        fontFamily: "'Inter', sans-serif",
+        padding: 20,
+      }}
+    >
+      <style>{`${FONT_IMPORT}`}</style>
+      <div
+        style={{
+          background: "#152e21",
+          border: "1px solid #2c4a37",
+          borderRadius: 16,
+          padding: "40px 36px",
+          width: 380,
+          maxWidth: "100%",
+          boxShadow: "0 20px 60px rgba(0,0,0,0.4)",
+        }}
+      >
+        <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 42, letterSpacing: 1, color: "#f5f3ee", lineHeight: 1, marginBottom: 4 }}>
+          COACH<span style={{ color: "#e8a33d" }}>STATS</span>
+        </div>
+        <div style={{ color: "#9db8a8", fontSize: 13, marginBottom: 24 }}>
+          Traccia le prestazioni dei tuoi giocatori, partita dopo partita.
+        </div>
+
+        <div style={{ display: "flex", gap: 6, marginBottom: 20, background: "#0f2318", borderRadius: 10, padding: 4 }}>
+          {[
+            { id: "signin", label: "Accedi" },
+            { id: "signup", label: "Registrati" },
+          ].map((m) => (
+            <button
+              key={m.id}
+              onClick={() => setMode(m.id)}
+              style={{
+                flex: 1,
+                padding: "9px 0",
+                borderRadius: 7,
+                border: "none",
+                background: mode === m.id ? "#e8a33d" : "transparent",
+                color: mode === m.id ? "#152e21" : "#8fab9a",
+                fontWeight: 700,
+                fontSize: 13,
+              }}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+
+        <label style={labelStyle}>EMAIL</label>
+        <input
+          autoFocus
+          type="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && submit()}
+          placeholder="allenatore@email.com"
+          style={inputStyle}
+        />
+        <label style={labelStyle}>PASSWORD</label>
+        <input
+          type="password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && submit()}
+          placeholder={mode === "signup" ? "Almeno 6 caratteri" : "••••••••"}
+          style={inputStyle}
+        />
+
+        {mode === "signin" && (
+          <button
+            onClick={() => onPasswordReset(email)}
+            disabled={loading}
+            style={{
+              display: "block",
+              marginTop: -10,
+              marginBottom: 16,
+              background: "none",
+              border: "none",
+              padding: 0,
+              color: "#8fab9a",
+              fontSize: 12.5,
+              textDecoration: "underline",
+              cursor: "pointer",
+            }}
+          >
+            Password dimenticata?
+          </button>
+        )}
+
+        {info && (
+          <div style={{ color: "#8fd6a8", background: "#132a1c", border: "1px solid #2c5c3c", borderRadius: 8, padding: "8px 10px", fontSize: 12.5, marginBottom: 14 }}>
+            {info}
+          </div>
+        )}
+        {error && (
+          <div style={{ color: "#e8867a", background: "#2e1712", border: "1px solid #5c2e26", borderRadius: 8, padding: "8px 10px", fontSize: 12.5, marginBottom: 14 }}>
+            {error}
+          </div>
+        )}
+
+        <button
+          disabled={!email.trim() || !password || loading}
+          onClick={submit}
+          style={{
+            width: "100%",
+            padding: "13px 0",
+            borderRadius: 10,
+            border: "none",
+            background: email.trim() && password ? "#e8a33d" : "#3a5c46",
+            color: "#152e21",
+            fontWeight: 700,
+            fontSize: 15,
+            letterSpacing: 0.3,
+          }}
+        >
+          {loading ? "Un attimo…" : mode === "signin" ? "Entra" : "Crea account"}
+        </button>
+
+        <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "18px 0" }}>
+          <div style={{ flex: 1, height: 1, background: "#2c4a37" }} />
+          <span style={{ color: "#6d8a78", fontSize: 11 }}>oppure</span>
+          <div style={{ flex: 1, height: 1, background: "#2c4a37" }} />
+        </div>
+
+        <button
+          disabled={loading}
+          onClick={onGoogleSignIn}
+          style={{
+            width: "100%",
+            padding: "12px 0",
+            borderRadius: 10,
+            border: "1px solid #3a5c46",
+            background: "#f5f3ee",
+            color: "#152e21",
+            fontWeight: 700,
+            fontSize: 14,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 8,
+          }}
+        >
+          <span style={{ fontSize: 16 }}>G</span> Accedi con Google
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* ================= TEAMS ================= */
+function TeamsScreen({ data, persist, coachName, onLogout, onOpenTeam, onStartMatch, onResumeMatch, onOpenHistory, billing, onOpenPlans }) {
+  const [showNew, setShowNew] = useState(false);
+  const [name, setName] = useState("");
+  const [league, setLeague] = useState("");
+  const [sport, setSport] = useState("soccer");
+  const [limitMsg, setLimitMsg] = useState("");
+  const teamLimit = TEAM_LIMIT[billing.plan] ?? 1;
+  const atTeamLimit = data.teams.length >= teamLimit;
+
+  const addTeam = () => {
+    if (!name.trim()) return;
+    if (atTeamLimit) {
+      setLimitMsg(`Il piano ${PLAN_LABELS[billing.plan]} permette al massimo ${teamLimit} squadr${teamLimit === 1 ? "a" : "e"}. Passa a un piano superiore per aggiungerne altre.`);
+      return;
+    }
+    const team = { id: "t_" + Math.random().toString(36).slice(2, 10), name: name.trim(), league: league.trim(), sport };
+    const next = {
+      ...data,
+      teams: [...data.teams, team],
+      rosters: { ...data.rosters, [team.id]: [] },
+    };
+    persist(next);
+    setName("");
+    setLeague("");
+    setSport("soccer");
+    setShowNew(false);
+    onOpenTeam(team.id); // jump straight into roster editing for the new team
+  };
+
+  const removeTeam = (id) => {
+    const teams = data.teams.filter((t) => t.id !== id);
+    const rosters = { ...data.rosters };
+    delete rosters[id];
+    const matches = { ...data.matches };
+    delete matches[id];
+    const matchHistory = { ...(data.matchHistory || {}) };
+    delete matchHistory[id];
+    persist({ ...data, teams, rosters, matches, matchHistory });
+  };
+
+  return (
+    <div className="cs-container" style={{ maxWidth: 760, margin: "0 auto", padding: "28px 20px 60px" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 }}>
+        <div>
+          <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 30, color: "#f5f3ee", letterSpacing: 0.5 }}>
+            LE MIE <span style={{ color: "#e8a33d" }}>SQUADRE</span>
+          </div>
+          <div style={{ color: "#8fab9a", fontSize: 13 }}>Allenatore: {coachName}</div>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <button
+            onClick={onOpenPlans}
+            style={{
+              background: billing.plan === "base" ? "#e8a33d" : "transparent",
+              border: billing.plan === "base" ? "none" : "1px solid #3a5c46",
+              color: billing.plan === "base" ? "#152e21" : "#cfe0d4",
+              padding: "8px 14px",
+              borderRadius: 8,
+              fontSize: 13,
+              fontWeight: 700,
+            }}
+          >
+            {billing.plan === "base" ? "⭐ Passa a Pro" : `Piano ${PLAN_LABELS[billing.plan]}`}
+          </button>
+          <button
+            onClick={onLogout}
+            style={{
+              background: "transparent",
+              border: "1px solid #3a5c46",
+              color: "#cfe0d4",
+              padding: "8px 14px",
+              borderRadius: 8,
+              fontSize: 13,
+            }}
+          >
+            Esci
+          </button>
+        </div>
+      </div>
+
+      <div style={{ display: "grid", gap: 12, marginTop: 24 }}>
+        {data.teams.length === 0 && !showNew && (
+          <div style={{ color: "#6d8a78", fontSize: 14, padding: "30px 0", textAlign: "center" }}>
+            Nessuna squadra ancora. Creane una per iniziare a tracciare le statistiche.
+          </div>
+        )}
+        {data.teams.map((t) => {
+          const rosterCount = (data.rosters[t.id] || []).length;
+          const match = data.matches[t.id];
+          const hasOngoingMatch = match && !match.matchEnded && match.periodStatus && Object.values(match.periodStatus).some((s) => s !== "pending");
+          return (
+            <div
+              key={t.id}
+              style={{
+                background: "#152e21",
+                border: "1px solid #2c4a37",
+                borderRadius: 12,
+                padding: "16px 18px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                flexWrap: "wrap",
+                gap: 10,
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+                <div style={{ fontSize: 26 }}>{SPORTS[t.sport].icon}</div>
+                <div>
+                  <div style={{ color: "#f5f3ee", fontWeight: 700, fontSize: 16 }}>{t.name}</div>
+                  <div style={{ color: "#8fab9a", fontSize: 12.5 }}>
+                    {t.league || "Campionato non specificato"} · {rosterCount} giocatori
+                  </div>
+                </div>
+              </div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button
+                  onClick={() => (hasOngoingMatch ? onResumeMatch(t.id) : onStartMatch(t.id))}
+                  disabled={rosterCount === 0}
+                  style={{
+                    background: rosterCount === 0 ? "#2c4a37" : "#3fae68",
+                    color: "#0f2318",
+                    border: "none",
+                    borderRadius: 8,
+                    padding: "9px 16px",
+                    fontWeight: 700,
+                    fontSize: 13,
+                  }}
+                >
+                  {hasOngoingMatch ? "▶ Riprendi Partita" : "▶ Inizia Partita"}
+                </button>
+                <button
+                  onClick={() => onOpenHistory(t.id)}
+                  style={{
+                    background: "transparent",
+                    color: "#cfe0d4",
+                    border: "1px solid #3a5c46",
+                    borderRadius: 8,
+                    padding: "9px 16px",
+                    fontWeight: 700,
+                    fontSize: 13,
+                  }}
+                >
+                  Storico
+                </button>
+                <button
+                  onClick={() => onOpenTeam(t.id)}
+                  style={{
+                    background: "#e8a33d",
+                    color: "#152e21",
+                    border: "none",
+                    borderRadius: 8,
+                    padding: "9px 16px",
+                    fontWeight: 700,
+                    fontSize: 13,
+                  }}
+                >
+                  Rosa
+                </button>
+                <button
+                  onClick={() => removeTeam(t.id)}
+                  title="Elimina squadra"
+                  style={{
+                    background: "transparent",
+                    color: "#c1443b",
+                    border: "1px solid #4a2c2c",
+                    borderRadius: 8,
+                    padding: "9px 12px",
+                    fontSize: 13,
+                  }}
+                >
+                  Elimina
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {limitMsg && (
+        <div
+          style={{
+            marginTop: 16,
+            background: "#2a1e12",
+            border: "1px solid #5c4426",
+            borderRadius: 10,
+            padding: "12px 14px",
+            color: "#e8c33d",
+            fontSize: 13,
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 10,
+            flexWrap: "wrap",
+          }}
+        >
+          <span>{limitMsg}</span>
+          <button
+            onClick={onOpenPlans}
+            style={{ padding: "7px 14px", borderRadius: 7, border: "none", background: "#e8a33d", color: "#152e21", fontWeight: 700, fontSize: 12.5, whiteSpace: "nowrap" }}
+          >
+            Vedi piani
+          </button>
+        </div>
+      )}
+
+      {!showNew ? (
+        <button
+          onClick={() => {
+            if (atTeamLimit) {
+              setLimitMsg(`Il piano ${PLAN_LABELS[billing.plan]} permette al massimo ${teamLimit} squadr${teamLimit === 1 ? "a" : "e"}. Passa a un piano superiore per aggiungerne altre.`);
+            } else {
+              setLimitMsg("");
+              setShowNew(true);
+            }
+          }}
+          style={{
+            marginTop: 20,
+            width: "100%",
+            padding: "14px 0",
+            borderRadius: 10,
+            border: "1px dashed #3a5c46",
+            background: "transparent",
+            color: "#cfe0d4",
+            fontSize: 14,
+            fontWeight: 600,
+          }}
+        >
+          + Nuova squadra {teamLimit !== Infinity ? `(${data.teams.length}/${teamLimit})` : ""}
+        </button>
+      ) : (
+        <div style={{ marginTop: 20, background: "#152e21", border: "1px solid #2c4a37", borderRadius: 12, padding: 18 }}>
+          <div style={{ color: "#f5f3ee", fontWeight: 700, marginBottom: 14 }}>Crea nuova squadra</div>
+          <FieldLabel>Sport</FieldLabel>
+          <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
+            {Object.entries(SPORTS).map(([key, s]) => (
+              <button
+                key={key}
+                onClick={() => setSport(key)}
+                style={{
+                  flex: 1,
+                  padding: "10px 0",
+                  borderRadius: 8,
+                  border: sport === key ? "1px solid #e8a33d" : "1px solid #3a5c46",
+                  background: sport === key ? "#2a3d24" : "transparent",
+                  color: "#f5f3ee",
+                  fontSize: 13,
+                }}
+              >
+                {s.icon} {s.label}
+              </button>
+            ))}
+          </div>
+          <FieldLabel>Nome squadra</FieldLabel>
+          <Input value={name} onChange={setName} placeholder="es. ASD Rovereto" />
+          <FieldLabel>Campionato</FieldLabel>
+          <Input value={league} onChange={setLeague} placeholder="es. Serie D Girone B" />
+          <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
+            <button
+              onClick={addTeam}
+              style={{ flex: 1, padding: "11px 0", borderRadius: 8, border: "none", background: "#e8a33d", color: "#152e21", fontWeight: 700 }}
+            >
+              Crea squadra
+            </button>
+            <button
+              onClick={() => setShowNew(false)}
+              style={{ padding: "11px 16px", borderRadius: 8, border: "1px solid #3a5c46", background: "transparent", color: "#cfe0d4" }}
+            >
+              Annulla
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FieldLabel({ children }) {
+  return <div style={{ color: "#8fab9a", fontSize: 11.5, fontWeight: 600, letterSpacing: 0.4, marginBottom: 6, marginTop: 10 }}>{children}</div>;
+}
+function Input({ value, onChange, placeholder, type = "text" }) {
+  return (
+    <input
+      type={type}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder={placeholder}
+      style={{
+        width: "100%",
+        padding: "10px 12px",
+        borderRadius: 8,
+        border: "1px solid #3a5c46",
+        background: "#0f2318",
+        color: "#f5f3ee",
+        fontSize: 14,
+      }}
+    />
+  );
+}
+
+/* ================= ROSTER ================= */
+function RosterScreen({ data, persist, team, onBack, onStartMatch }) {
+  const roster = data.rosters[team.id] || [];
+  const [number, setNumber] = useState("");
+  const [name, setName] = useState("");
+  const [position, setPosition] = useState(POSITIONS[team.sport][0]);
+
+  const addPlayer = () => {
+    if (!name.trim()) return;
+    const p = newPlayer(team.sport, number.trim(), name.trim(), position);
+    persist({ ...data, rosters: { ...data.rosters, [team.id]: [...roster, p] } });
+    setNumber("");
+    setName("");
+    setPosition(POSITIONS[team.sport][0]);
+  };
+
+  const removePlayer = (id) => {
+    persist({ ...data, rosters: { ...data.rosters, [team.id]: roster.filter((p) => p.id !== id) } });
+  };
+
+  const toggleStarter = (id) => {
+    const next = roster.map((p) => (p.id === id ? { ...p, onPitch: !p.onPitch } : p));
+    persist({ ...data, rosters: { ...data.rosters, [team.id]: next } });
+  };
+
+  return (
+    <div className="cs-container" style={{ maxWidth: 760, margin: "0 auto", padding: "28px 20px 60px" }}>
+      <button onClick={onBack} style={backBtnStyle}>
+        ← Squadre
+      </button>
+      <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 28, color: "#f5f3ee", marginTop: 10 }}>
+        {team.name}
+      </div>
+      <div style={{ color: "#8fab9a", fontSize: 13, marginBottom: 22 }}>
+        {SPORTS[team.sport].icon} {SPORTS[team.sport].label} · {team.league || "—"}
+      </div>
+
+      <div style={{ background: "#152e21", border: "1px solid #2c4a37", borderRadius: 12, padding: 16, marginBottom: 20 }}>
+        <div style={{ color: "#f5f3ee", fontWeight: 700, marginBottom: 12, fontSize: 14 }}>Aggiungi giocatore</div>
+        <div style={{ display: "flex", gap: 8 }}>
+          <div style={{ width: 70 }}>
+            <FieldLabel>N°</FieldLabel>
+            <Input value={number} onChange={setNumber} placeholder="7" />
+          </div>
+          <div style={{ flex: 1 }}>
+            <FieldLabel>Nome</FieldLabel>
+            <Input value={name} onChange={setName} placeholder="Nome Cognome" />
+          </div>
+          <div style={{ width: 150 }}>
+            <FieldLabel>Ruolo</FieldLabel>
+            <select
+              value={position}
+              onChange={(e) => setPosition(e.target.value)}
+              style={{
+                width: "100%",
+                padding: "10px 8px",
+                borderRadius: 8,
+                border: "1px solid #3a5c46",
+                background: "#0f2318",
+                color: "#f5f3ee",
+                fontSize: 13.5,
+              }}
+            >
+              {POSITIONS[team.sport].map((pos) => (
+                <option key={pos} value={pos}>
+                  {pos}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        <button
+          onClick={addPlayer}
+          style={{ marginTop: 12, padding: "10px 18px", borderRadius: 8, border: "none", background: "#e8a33d", color: "#152e21", fontWeight: 700 }}
+        >
+          + Aggiungi alla rosa
+        </button>
+      </div>
+
+      <div style={{ display: "grid", gap: 8 }}>
+        {roster.length === 0 && (
+          <div style={{ color: "#6d8a78", fontSize: 14, textAlign: "center", padding: "20px 0" }}>
+            Nessun giocatore in rosa. Aggiungine uno per iniziare.
+          </div>
+        )}
+        {sortPlayers(roster, team.sport).map((p) => (
+          <div
+            key={p.id}
+            style={{
+              background: "#152e21",
+              border: "1px solid #2c4a37",
+              borderRadius: 10,
+              padding: "10px 14px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <div
+                style={{
+                  width: 30,
+                  height: 30,
+                  borderRadius: "50%",
+                  background: "#0f2318",
+                  border: "1px solid #3a5c46",
+                  color: "#e8a33d",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontFamily: "'Space Mono', monospace",
+                  fontSize: 13,
+                  fontWeight: 700,
+                }}
+              >
+                {p.number || "-"}
+              </div>
+              <div>
+                <div style={{ color: "#f5f3ee", fontSize: 14, fontWeight: 600 }}>{p.name}</div>
+                <div style={{ color: "#8fab9a", fontSize: 11.5 }}>{p.position || "—"}</div>
+              </div>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <button
+                onClick={() => toggleStarter(p.id)}
+                style={{
+                  fontSize: 11,
+                  padding: "6px 10px",
+                  borderRadius: 6,
+                  border: p.onPitch ? "1px solid #3fae68" : "1px solid #3a5c46",
+                  background: p.onPitch ? "#183823" : "transparent",
+                  color: p.onPitch ? "#3fae68" : "#8fab9a",
+                  fontWeight: 700,
+                }}
+              >
+                {p.onPitch ? "TITOLARE" : "PANCHINA"}
+              </button>
+              <button
+                onClick={() => removePlayer(p.id)}
+                style={{ background: "transparent", border: "none", color: "#c1443b", fontSize: 12.5 }}
+              >
+                Rimuovi
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <button
+        disabled={roster.length === 0}
+        onClick={onStartMatch}
+        style={{
+          marginTop: 24,
+          width: "100%",
+          padding: "14px 0",
+          borderRadius: 10,
+          border: "none",
+          background: roster.length ? "#3fae68" : "#2c4a37",
+          color: "#0f2318",
+          fontWeight: 700,
+          fontSize: 15,
+        }}
+      >
+        Avvia partita →
+      </button>
+    </div>
+  );
+}
+
+const backBtnStyle = {
+  background: "transparent",
+  border: "none",
+  color: "#8fab9a",
+  fontSize: 13,
+  padding: 0,
+};
+
+/* ================= MATCH SETUP (pre-partita) ================= */
+const MATCH_STATUSES = [
+  { id: "titolare", label: "Titolare", color: "#3fae68" },
+  { id: "panchina", label: "Panchina", color: "#e8a33d" },
+  { id: "assente", label: "Assente", color: "#c1443b" },
+];
+
+function MatchSetupScreen({ data, team, onBack, onConfirm }) {
+  const roster = sortPlayers(data.rosters[team.id] || [], team.sport);
+  const [opponent, setOpponent] = useState("");
+  const [statusMap, setStatusMap] = useState(() => {
+    const m = {};
+    roster.forEach((p) => {
+      m[p.id] = p.onPitch ? "titolare" : "panchina";
+    });
+    return m;
+  });
+
+  const setStatus = (id, status) => setStatusMap((s) => ({ ...s, [id]: status }));
+
+  const counts = roster.reduce(
+    (acc, p) => {
+      acc[statusMap[p.id]] = (acc[statusMap[p.id]] || 0) + 1;
+      return acc;
+    },
+    { titolare: 0, panchina: 0, assente: 0 }
+  );
+
+  return (
+    <div className="cs-container" style={{ maxWidth: 760, margin: "0 auto", padding: "28px 20px 60px" }}>
+      <button onClick={onBack} style={backBtnStyle}>
+        ← Squadre
+      </button>
+      <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 28, color: "#f5f3ee", marginTop: 10 }}>
+        Prepara la Partita
+      </div>
+      <div style={{ color: "#8fab9a", fontSize: 13, marginBottom: 20 }}>
+        {team.name} · {SPORTS[team.sport].icon} {SPORTS[team.sport].label}
+      </div>
+
+      <FieldLabel>Squadra avversaria</FieldLabel>
+      <Input value={opponent} onChange={setOpponent} placeholder="es. ASD Rivale" />
+
+      <div style={{ marginTop: 20, marginBottom: 10, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div style={{ color: "#f5f3ee", fontWeight: 700, fontSize: 14 }}>Convocazione</div>
+        <div style={{ color: "#8fab9a", fontSize: 12 }}>
+          {counts.titolare} titolari · {counts.panchina} panchina · {counts.assente} assenti
+        </div>
+      </div>
+
+      <div style={{ display: "grid", gap: 8 }}>
+        {roster.length === 0 && (
+          <div style={{ color: "#6d8a78", fontSize: 14, textAlign: "center", padding: "20px 0" }}>
+            Questa squadra non ha ancora giocatori in rosa.
+          </div>
+        )}
+        {roster.map((p) => (
+          <div
+            key={p.id}
+            style={{
+              background: "#152e21",
+              border: "1px solid #2c4a37",
+              borderRadius: 10,
+              padding: "10px 14px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+              gap: 8,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <div
+                style={{
+                  width: 30,
+                  height: 30,
+                  borderRadius: "50%",
+                  background: "#0f2318",
+                  border: "1px solid #3a5c46",
+                  color: "#e8a33d",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontFamily: "'Space Mono', monospace",
+                  fontSize: 13,
+                  fontWeight: 700,
+                }}
+              >
+                {p.number || "-"}
+              </div>
+              <div>
+                <div style={{ color: "#f5f3ee", fontSize: 14, fontWeight: 600 }}>{p.name}</div>
+                <div style={{ color: "#8fab9a", fontSize: 11.5 }}>{p.position || "—"}</div>
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: 6 }}>
+              {MATCH_STATUSES.map((s) => (
+                <button
+                  key={s.id}
+                  onClick={() => setStatus(p.id, s.id)}
+                  style={{
+                    padding: "6px 10px",
+                    borderRadius: 6,
+                    border: statusMap[p.id] === s.id ? `1px solid ${s.color}` : "1px solid #3a5c46",
+                    background: statusMap[p.id] === s.id ? "#0f2318" : "transparent",
+                    color: statusMap[p.id] === s.id ? s.color : "#8fab9a",
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                  }}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <button
+        disabled={roster.length === 0}
+        onClick={() => onConfirm({ opponent: opponent.trim(), statusMap })}
+        style={{
+          marginTop: 24,
+          width: "100%",
+          padding: "14px 0",
+          borderRadius: 10,
+          border: "none",
+          background: roster.length ? "#3fae68" : "#2c4a37",
+          color: "#0f2318",
+          fontWeight: 700,
+          fontSize: 15,
+        }}
+      >
+        ▶ Avvia Partita
+      </button>
+    </div>
+  );
+}
+
+/* ================= MATCH ================= */
+function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans }) {
+  const sportCfg = SPORTS[team.sport];
+  const fullRoster = data.rosters[team.id] || [];
+  const initialMatch = { ...newMatch(team.sport), ...(data.matches[team.id] || {}) };
+  const roster = fullRoster.filter((p) => !(initialMatch.absentIds || []).includes(p.id));
+  const [match, setMatch] = useState(() => initialMatch);
+  const [players, setPlayers] = useState(roster);
+  const [tapMenu, setTapMenu] = useState(null); // {x,y}
+  const [tapPlayerId, setTapPlayerId] = useState(null);
+  const [pendingGoal, setPendingGoal] = useState(null); // {playerId, pos} while choosing an optional assist
+  const [ftMenu, setFtMenu] = useState(false); // selettore numero per il tiro libero (basket)
+  const tickCount = useRef(0);
+  const didMount = useRef(false);
+
+  // undo/redo history for logged events (goals, shots, fouls, cards, subs, saves, opponent goals).
+  // Clock-related fields (elapsed, running, period) are intentionally NOT part of this history —
+  // undoing an event never rewinds the match clock, it only reverses that specific stat/event.
+  const [hist, setHist] = useState(() => ({
+    index: 0,
+    stack: [{ match: initialMatch, players: roster }],
+  }));
+  const canUndo = hist.index > 0 && !match.matchEnded;
+  const canRedo = hist.index < hist.stack.length - 1 && !match.matchEnded;
+  const undo = () => setHist((h) => (h.index > 0 ? { ...h, index: h.index - 1 } : h));
+  const redo = () => setHist((h) => (h.index < h.stack.length - 1 ? { ...h, index: h.index + 1 } : h));
+
+  // persist helper (debounced via parent persist)
+  const commit = useCallback(
+    (nextMatch, nextPlayers) => {
+      const nextData = {
+        ...data,
+        matches: { ...data.matches, [team.id]: nextMatch },
+        rosters: { ...data.rosters, [team.id]: nextPlayers },
+      };
+      persist(nextData);
+    },
+    [data, persist, team.id]
+  );
+
+  // whenever the history pointer moves (new event logged, or undo/redo pressed),
+  // apply that snapshot's content to the live state while preserving the live clock fields.
+  useEffect(() => {
+    if (!didMount.current) {
+      didMount.current = true;
+      return;
+    }
+    const snap = hist.stack[hist.index];
+    if (!snap) return;
+    const restoredPlayers = players.map((lp) => {
+      const sp = snap.players.find((x) => x.id === lp.id);
+      return sp ? { ...sp, secondsPlayed: lp.secondsPlayed } : lp;
+    });
+    const restoredMatch = {
+      ...snap.match,
+      elapsed: match.elapsed,
+      running: match.running,
+      periodIndex: match.periodIndex,
+      periodStatus: match.periodStatus,
+      matchDate: match.matchDate,
+      startTime: match.startTime,
+      endTime: match.endTime,
+      matchEnded: match.matchEnded,
+    };
+    setPlayers(restoredPlayers);
+    setMatch(restoredMatch);
+    commit(restoredMatch, restoredPlayers);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hist.index]);
+
+  // timer tick
+  useEffect(() => {
+    if (!match.running) return;
+    const interval = setInterval(() => {
+      setMatch((m) => {
+        const periodId = sportCfg.periods[m.periodIndex].id;
+        return { ...m, elapsed: { ...m.elapsed, [periodId]: (m.elapsed[periodId] || 0) + 1 } };
+      });
+      setPlayers((ps) => ps.map((p) => (p.onPitch ? { ...p, secondsPlayed: p.secondsPlayed + 1 } : p)));
+      tickCount.current += 1;
+      if (tickCount.current % 10 === 0) {
+        // periodic save
+        setMatch((m) => {
+          setPlayers((ps) => {
+            commit(m, ps);
+            return ps;
+          });
+          return m;
+        });
+      }
+    }, 1000);
+    return () => clearInterval(interval);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [match.running, match.periodIndex]);
+
+  const updateMatch = (patch) => {
+    const next = { ...match, ...patch };
+    setMatch(next);
+    commit(next, players);
+  };
+
+  const updatePlayer = (id, patch) => {
+    const next = players.map((p) => (p.id === id ? { ...p, ...patch } : p));
+    setPlayers(next);
+    commit(match, next);
+  };
+
+  const pushHistory = (nextMatch, nextPlayers) => {
+    setHist((h) => {
+      const truncated = h.stack.slice(0, h.index + 1);
+      return { index: truncated.length, stack: [...truncated, { match: nextMatch, players: nextPlayers }] };
+    });
+  };
+
+  // records a player-stat change and a match-level change (e.g. events list) together, as one
+  // undoable step in the history stack.
+  const applyPlayerAndMatch = (playerId, playerPatch, matchPatch) => {
+    const nextPlayers = playerId ? players.map((p) => (p.id === playerId ? { ...p, ...playerPatch } : p)) : players;
+    const nextMatch = { ...match, ...matchPatch };
+    pushHistory(nextMatch, nextPlayers);
+  };
+
+  const buildEvent = (type, playerName, details = "") => {
+    // cumulative match minute across periods, so events stay in true chronological order
+    // even after moving from 1st half into 2nd half / supplementari / quarti, etc.
+    let total = 0;
+    for (const per of sportCfg.periods) {
+      total += match.elapsed[per.id] || 0;
+      if (per.id === currentPeriod.id) break;
+    }
+    return {
+      id: "e_" + Math.random().toString(36).slice(2, 9),
+      minute: Math.floor(total / 60) + 1,
+      second: total % 60,
+      type,
+      player: playerName,
+      details,
+    };
+  };
+
+  const logShot = (playerId, shotTypeId, pos, assistId) => {
+    const p = players.find((x) => x.id === playerId);
+    if (!p) return;
+    const assistP = assistId ? players.find((x) => x.id === assistId) : null;
+    const shotEvent = {
+      id: "s_" + Math.random().toString(36).slice(2, 10),
+      playerId,
+      type: shotTypeId,
+      x: pos.x,
+      y: pos.y,
+      periodId: currentPeriod.id,
+    };
+    const st = sportCfg.shotTypes.find((s) => s.id === shotTypeId);
+    const details = shotTypeId === "GOAL" && assistP ? `Assist di ${assistP.name}` : "";
+    const ev = buildEvent(st?.eventLabel || shotTypeId, p.name, details);
+    const nextPlayers = players.map((pl) => {
+      if (pl.id === playerId) return { ...pl, shots: { ...pl.shots, [shotTypeId]: pl.shots[shotTypeId] + 1 } };
+      if (assistP && pl.id === assistId) return { ...pl, assists: (pl.assists || 0) + 1 };
+      return pl;
+    });
+    pushHistory(
+      { ...match, shotEvents: [...(match.shotEvents || []), shotEvent], events: [...(match.events || []), ev] },
+      nextPlayers
+    );
+  };
+
+  const logSave = (playerId) => {
+    const p = players.find((x) => x.id === playerId);
+    if (!p) return;
+    applyPlayerAndMatch(playerId, { saves: (p.saves || 0) + 1 }, { events: [...(match.events || []), buildEvent("Parata", p.name)] });
+  };
+
+  const logConceded = (playerId) => {
+    const p = players.find((x) => x.id === playerId);
+    if (!p) return;
+    updateMatch({
+      opponentGoals: (match.opponentGoals || 0) + 1,
+      events: [...(match.events || []), buildEvent("Gol Subito", p.name)],
+    });
+  };
+
+  const EVENT_LABELS = {
+    ballsRecovered: "Palla Recuperata",
+    ballsLost: "Palla Persa",
+    foulsCommitted: "Fallo Commesso",
+    foulsSuffered: "Fallo Subito",
+    yellow: "Ammonizione",
+    red: "Espulsione",
+  };
+
+  const bump = (id, field, delta) => {
+    const p = players.find((x) => x.id === id);
+    if (!p) return;
+    const nextVal = Math.max(0, p[field] + delta);
+    if (delta > 0 && EVENT_LABELS[field]) {
+      const isRedCard = field === "red";
+      const playerPatch = isRedCard ? { [field]: nextVal, onPitch: false } : { [field]: nextVal };
+      const label = isRedCard ? "Espulsione" : EVENT_LABELS[field];
+      const details = isRedCard ? "Uscita automatica dal campo" : "";
+      applyPlayerAndMatch(id, playerPatch, { events: [...(match.events || []), buildEvent(label, p.name, details)] });
+    } else {
+      updatePlayer(id, { [field]: nextVal });
+    }
+  };
+
+  const [subFor, setSubFor] = useState(null); // id del giocatore per cui si sta scegliendo il cambio
+
+  const substitute = (outId, inId) => {
+    const outP = players.find((x) => x.id === outId);
+    const inP = players.find((x) => x.id === inId);
+    if (!outP || !inP) return;
+    const nextPlayers = players.map((p) => {
+      if (p.id === outId) return { ...p, onPitch: false };
+      if (p.id === inId) return { ...p, onPitch: true };
+      return p;
+    });
+    const ev = buildEvent("Sostituzione", inP.name, `Esce ${outP.name}`);
+    pushHistory({ ...match, events: [...(match.events || []), ev] }, nextPlayers);
+    setSubFor(null);
+  };
+
+  const currentPeriod = sportCfg.periods[match.periodIndex];
+  const tapPlayer = players.find((p) => p.id === tapPlayerId);
+  const isKeeperTap = team.sport === "soccer" && tapPlayer?.position === "Portiere";
+  const currentStatus = match.periodStatus?.[currentPeriod.id] || "pending";
+  const isPenaltyPhase = team.sport === "soccer" && currentPeriod.id === "RIG";
+
+  const startPeriod = () => {
+    const now = new Date();
+    const patch = { running: true, periodStatus: { ...match.periodStatus, [currentPeriod.id]: "running" } };
+    if (!match.matchDate) {
+      patch.matchDate = dateStr(now);
+      patch.startTime = timeStr(now);
+    }
+    updateMatch(patch);
+  };
+  const togglePause = () => updateMatch({ running: !match.running });
+  const endPeriod = () =>
+    updateMatch({ running: false, periodStatus: { ...match.periodStatus, [currentPeriod.id]: "ended" } });
+  const goToPeriod = (index) => {
+    const pid = sportCfg.periods[index].id;
+    updateMatch({ periodIndex: index, running: false, periodStatus: { ...match.periodStatus, [pid]: "pending" } });
+  };
+  const endMatch = () => {
+    const finishedAt = timeStr(new Date());
+    const nextMatch = { ...match, running: false, matchEnded: true, endTime: finishedAt };
+    const finalScore =
+      team.sport === "soccer"
+        ? players.reduce((a, p) => a + (p.shots.GOAL || 0), 0)
+        : players.reduce((a, p) => a + (p.shots.M2 || 0) * 2 + (p.shots.M3 || 0) * 3 + (p.shots.FT || 0), 0);
+    const historyEntry = {
+      id: "h_" + Math.random().toString(36).slice(2, 10),
+      opponent: nextMatch.opponent,
+      date: nextMatch.matchDate,
+      startTime: nextMatch.startTime,
+      endTime: finishedAt,
+      ourScore: finalScore,
+      opponentGoals: nextMatch.opponentGoals || 0,
+      sport: team.sport,
+      match: nextMatch,
+      players,
+    };
+    const nextHistory = [...(data.matchHistory?.[team.id] || []), historyEntry];
+    setMatch(nextMatch);
+    persist({
+      ...data,
+      matches: { ...data.matches, [team.id]: nextMatch },
+      rosters: { ...data.rosters, [team.id]: players },
+      matchHistory: { ...(data.matchHistory || {}), [team.id]: nextHistory },
+    });
+  };
+
+  const addOpponentGoal = (amount) => {
+    const ev = buildEvent("GOL_SUBITO", "Avversario", amount > 1 ? `+${amount}` : "");
+    updateMatch({ opponentGoals: (match.opponentGoals || 0) + amount, events: [...(match.events || []), ev] });
+  };
+  const removeOpponentGoal = () => updateMatch({ opponentGoals: Math.max(0, (match.opponentGoals || 0) - 1) });
+
+  const addPenalty = (team_, result) => {
+    const key = team_ === "us" ? "our" : "opp";
+    const prev = match.penalties || { our: [], opp: [] };
+    updateMatch({ penalties: { ...prev, [key]: [...(prev[key] || []), result] } });
+  };
+
+  const ourScore =
+    team.sport === "soccer"
+      ? players.reduce((a, p) => a + (p.shots.GOAL || 0), 0)
+      : players.reduce((a, p) => a + (p.shots.M2 || 0) * 2 + (p.shots.M3 || 0) * 3 + (p.shots.FT || 0), 0);
+  const oppCfg = OPP_SCORE_CFG[team.sport];
+
+  const [exportBusy, setExportBusy] = useState(false);
+  const [exportMsg, setExportMsg] = useState("");
+  const handleDownloadReport = async () => {
+    setExportMsg("");
+    setExportBusy(true);
+    try {
+      const res = await callConsumeExport();
+      if (!res.allowed) {
+        setExportMsg(
+          res.reason === "plan"
+            ? `Il piano ${PLAN_LABELS[billing.plan]} non include l'export Excel. Passa a un piano superiore per sbloccarlo.`
+            : `Hai raggiunto il limite di export di questo mese per il piano ${PLAN_LABELS[billing.plan]}.`
+        );
+        setExportBusy(false);
+        return;
+      }
+      const wb = generateReportWorkbook(team, match, players, ourScore);
+      const safe = (s) => (s || "avversario").toString().replace(/[^a-z0-9]+/gi, "_");
+      downloadWorkbook(`Report_${safe(team.name)}_vs_${safe(match.opponent)}.xlsx`, wb);
+    } catch (e) {
+      setExportMsg("Errore durante la verifica del piano. Riprova.");
+    }
+    setExportBusy(false);
+  };
+
+  return (
+    <div className="cs-container" style={{ maxWidth: 1100, margin: "0 auto", padding: "18px 16px 60px" }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+        <button onClick={onBack} style={backBtnStyle}>
+          ← Rosa
+        </button>
+        <div style={{ color: "#8fab9a", fontSize: 13 }}>
+          {team.name} {match.opponent ? `vs ${match.opponent}` : ""}
+        </div>
+      </div>
+
+      {/* SCORE + OPPONENT — always at the top */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          background: "#152e21",
+          border: "1px solid #2c4a37",
+          borderRadius: 12,
+          padding: "12px 16px",
+          marginBottom: 8,
+          flexWrap: "wrap",
+          gap: 10,
+        }}
+      >
+        <div style={{ fontFamily: "'Space Mono', monospace", fontSize: 20, color: "#f5f3ee", fontWeight: 700 }}>
+          {team.name.split(" ")[0]} <span style={{ color: "#3fae68" }}>{ourScore}</span>
+          {"  –  "}
+          <span style={{ color: "#c1443b" }}>{match.opponentGoals || 0}</span> {match.opponent || "Avversario"}
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <span style={{ color: "#8fab9a", fontSize: 11.5 }}>{oppCfg.label}:</span>
+          <button
+            onClick={removeOpponentGoal}
+            disabled={match.matchEnded}
+            style={{ padding: "4px 9px", borderRadius: 6, border: "1px solid #3a5c46", background: "transparent", color: match.matchEnded ? "#3a5c46" : "#8fab9a" }}
+          >
+            −
+          </button>
+          {oppCfg.increments.map((n) => (
+            <button
+              key={n}
+              onClick={() => addOpponentGoal(n)}
+              disabled={match.matchEnded}
+              style={{
+                padding: "4px 9px",
+                borderRadius: 6,
+                border: "1px solid #c1443b",
+                background: match.matchEnded ? "transparent" : "#2a1e1e",
+                color: match.matchEnded ? "#5c3a3a" : "#c1443b",
+                fontWeight: 700,
+              }}
+            >
+              +{n}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginBottom: 6, flexWrap: "wrap", alignItems: "center" }}>
+        {exportMsg && (
+          <div style={{ color: "#e8c33d", fontSize: 12, display: "flex", alignItems: "center", gap: 8 }}>
+            {exportMsg}
+            <button onClick={onOpenPlans} style={{ padding: "5px 10px", borderRadius: 6, border: "none", background: "#e8a33d", color: "#152e21", fontWeight: 700, fontSize: 11.5 }}>
+              Vedi piani
+            </button>
+          </div>
+        )}
+        {match.matchEnded && (
+          <button
+            disabled={exportBusy}
+            onClick={handleDownloadReport}
+            style={{ padding: "8px 14px", borderRadius: 8, border: "1px solid #3fae68", background: "#152e21", color: "#3fae68", fontSize: 12.5, fontWeight: 700 }}
+          >
+            {exportBusy ? "Verifica piano…" : "⬇ Scarica report partita (Excel)"}
+          </button>
+        )}
+        {!match.matchEnded && (
+          <button
+            onClick={endMatch}
+            style={{ padding: "8px 14px", borderRadius: 8, border: "1px solid #c1443b", background: "transparent", color: "#c1443b", fontSize: 12.5, fontWeight: 600 }}
+          >
+            ■ Termina partita
+          </button>
+        )}
+      </div>
+
+      <input
+        value={match.opponent}
+        onChange={(e) => updateMatch({ opponent: e.target.value })}
+        placeholder="Nome squadra avversaria"
+        disabled={match.matchEnded}
+        style={{
+          width: "100%",
+          marginBottom: 12,
+          padding: "6px 12px",
+          borderRadius: 8,
+          border: "1px solid #2c4a37",
+          background: "transparent",
+          color: "#8fab9a",
+          fontSize: 12,
+        }}
+      />
+
+      {match.matchEnded && (
+        <div style={{ color: "#e8a33d", fontSize: 12, marginBottom: 12, textAlign: "center" }}>
+          🔒 Partita conclusa: nessuna statistica o impostazione è più modificabile. Scarica il report per conservare i dati.
+        </div>
+      )}
+
+      {/* SCOREBOARD / PHASE FLOW — period + timer, with the time options below */}
+      {match.matchEnded ? (
+        <div
+          style={{
+            background: "linear-gradient(180deg,#0d1f16,#0a1810)",
+            border: "1px solid #2c4a37",
+            borderRadius: 14,
+            padding: "20px",
+            textAlign: "center",
+            color: "#e8a33d",
+            fontFamily: "'Anton', sans-serif",
+            fontSize: 22,
+            marginBottom: 18,
+          }}
+        >
+          PARTITA TERMINATA
+        </div>
+      ) : isPenaltyPhase ? (
+        <PenaltyShootout match={match} addPenalty={addPenalty} endMatch={endMatch} teamName={team.name} opponent={match.opponent} />
+      ) : (
+        <div
+          style={{
+            background: "linear-gradient(180deg,#0d1f16,#0a1810)",
+            border: "1px solid #2c4a37",
+            borderRadius: 14,
+            padding: "16px 20px",
+            marginBottom: 18,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
+            <div
+              style={{
+                fontFamily: "'Space Mono', monospace",
+                fontSize: 44,
+                fontWeight: 700,
+                color: "#e8a33d",
+                letterSpacing: 2,
+                minWidth: 140,
+              }}
+            >
+              {fmt(match.elapsed[currentPeriod.id] || 0)}
+            </div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {sportCfg.periods.map((per, i) => {
+                const st = match.periodStatus?.[per.id] || "pending";
+                return (
+                  <div
+                    key={per.id}
+                    style={{
+                      padding: "7px 11px",
+                      borderRadius: 7,
+                      border: i === match.periodIndex ? "1px solid #e8a33d" : "1px solid #3a5c46",
+                      background: i === match.periodIndex ? "#2a3d24" : "transparent",
+                      color: st === "ended" ? "#3fae68" : "#f5f3ee",
+                      fontSize: 12,
+                    }}
+                  >
+                    {per.label} {st === "ended" ? "✓" : ""}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div style={{ marginTop: 16 }}>
+            {currentStatus === "pending" && (
+              <button
+                onClick={startPeriod}
+                style={{ padding: "12px 24px", borderRadius: 9, border: "none", background: "#3fae68", color: "#0f2318", fontWeight: 700, fontSize: 14 }}
+              >
+                ▶ Inizia {currentPeriod.label}
+              </button>
+            )}
+            {currentStatus === "running" && (
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                <button
+                  onClick={togglePause}
+                  style={{
+                    padding: "12px 22px",
+                    borderRadius: 9,
+                    border: "none",
+                    background: match.running ? "#e8a33d" : "#3fae68",
+                    color: "#0f2318",
+                    fontWeight: 700,
+                    fontSize: 14,
+                  }}
+                >
+                  {match.running ? "⏸ Pausa" : "▶ Riprendi"}
+                </button>
+                <button
+                  onClick={endPeriod}
+                  style={{ padding: "12px 22px", borderRadius: 9, border: "1px solid #c1443b", background: "transparent", color: "#c1443b", fontWeight: 700, fontSize: 14 }}
+                >
+                  ■ Fine {currentPeriod.label}
+                </button>
+              </div>
+            )}
+            {currentStatus === "ended" && (
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+                <span style={{ color: "#8fab9a", fontSize: 12.5 }}>{currentPeriod.label} conclus{currentPeriod.label.endsWith("a") ? "a" : "o"}. Prossimo passo:</span>
+                {(NEXT_OPTIONS[team.sport][match.periodIndex] || []).map((opt) => (
+                  <button
+                    key={opt.index}
+                    onClick={() => goToPeriod(opt.index)}
+                    style={{ padding: "10px 18px", borderRadius: 8, border: "1px solid #e8a33d", background: "#2a3d24", color: "#e8a33d", fontWeight: 700, fontSize: 13 }}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+                <button
+                  onClick={endMatch}
+                  style={{ padding: "10px 16px", borderRadius: 8, border: "1px solid #3a5c46", background: "transparent", color: "#8fab9a", fontSize: 13 }}
+                >
+                  Termina partita
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      <div style={{ display: "flex", gap: 18, flexWrap: "wrap", alignItems: "flex-start" }}>
+        {/* LEFT: field / court */}
+        <div className="cs-field-col" style={{ flex: "1 1 380px", minWidth: 280 }}>
+          <div style={{ color: "#8fab9a", fontSize: 12, marginBottom: 8 }}>
+            {match.matchEnded ? "Partita conclusa: il campo non è più modificabile." : "Tocca il campo per registrare un tiro: sceglierai numero e risultato lì stesso."}
+          </div>
+          <div style={{ position: "relative" }}>
+            <ShotSurface
+              sport={team.sport}
+              sportCfg={sportCfg}
+              onTap={(pos) => {
+                if (match.matchEnded) return;
+                setTapMenu(pos);
+                setTapPlayerId(null);
+              }}
+              shotEvents={match.shotEvents || []}
+            />
+            {tapMenu && (
+              <div
+                onClick={() => {
+                  setTapMenu(null);
+                  setTapPlayerId(null);
+                  setPendingGoal(null);
+                }}
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  background: "rgba(10,20,15,0.72)",
+                  borderRadius: 10,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  padding: 12,
+                }}
+              >
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  style={{
+                    background: "#152e21",
+                    border: "1px solid #2c4a37",
+                    borderRadius: 12,
+                    padding: 14,
+                    width: "100%",
+                    maxWidth: 320,
+                  }}
+                >
+                  <div style={{ color: "#8fab9a", fontSize: 11.5, fontWeight: 600, marginBottom: 6 }}>1. NUMERO TIRATORE</div>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 14 }}>
+                    {sortPlayers(players, team.sport).map((p) => (
+                      <button
+                        key={p.id}
+                        onClick={() => setTapPlayerId(p.id)}
+                        style={{
+                          width: 40,
+                          height: 40,
+                          borderRadius: "50%",
+                          border: tapPlayerId === p.id ? "2px solid #e8a33d" : "1px solid #3a5c46",
+                          background: tapPlayerId === p.id ? "#2a3d24" : "#0f2318",
+                          color: tapPlayerId === p.id ? "#e8a33d" : "#f5f3ee",
+                          fontFamily: "'Space Mono', monospace",
+                          fontWeight: 700,
+                          fontSize: 13,
+                        }}
+                      >
+                        {p.number || "-"}
+                      </button>
+                    ))}
+                  </div>
+
+                  {isKeeperTap ? (
+                    <>
+                      <div style={{ color: "#8fab9a", fontSize: 11.5, fontWeight: 600, marginBottom: 6 }}>2. AZIONE PORTIERE</div>
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        <button
+                          onClick={() => {
+                            logSave(tapPlayerId);
+                            setTapMenu(null);
+                            setTapPlayerId(null);
+                          }}
+                          style={{
+                            flex: "1 1 auto",
+                            padding: "10px 8px",
+                            borderRadius: 8,
+                            border: "1px solid #5b9bd5",
+                            background: "#0f2318",
+                            color: "#5b9bd5",
+                            fontSize: 12.5,
+                            fontWeight: 700,
+                          }}
+                        >
+                          🧤 Parata
+                        </button>
+                        <button
+                          onClick={() => {
+                            logConceded(tapPlayerId);
+                            setTapMenu(null);
+                            setTapPlayerId(null);
+                          }}
+                          style={{
+                            flex: "1 1 auto",
+                            padding: "10px 8px",
+                            borderRadius: 8,
+                            border: "1px solid #c1443b",
+                            background: "#0f2318",
+                            color: "#c1443b",
+                            fontSize: 12.5,
+                            fontWeight: 700,
+                          }}
+                        >
+                          🥅 Gol Subito
+                        </button>
+                      </div>
+                      <button
+                        onClick={() => {
+                          setTapMenu(null);
+                          setTapPlayerId(null);
+                        }}
+                        style={{ marginTop: 12, width: "100%", padding: "8px 0", borderRadius: 8, border: "1px solid #3a5c46", background: "transparent", color: "#8fab9a", fontSize: 12.5 }}
+                      >
+                        Annulla
+                      </button>
+                    </>
+                  ) : !pendingGoal ? (
+                    <>
+                      <div style={{ color: "#8fab9a", fontSize: 11.5, fontWeight: 600, marginBottom: 6 }}>2. RISULTATO TIRO</div>
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        {sportCfg.shotTypes
+                          .filter((st) => st.id !== "FT")
+                          .map((st) => (
+                            <button
+                              key={st.id}
+                              disabled={!tapPlayerId}
+                              onClick={() => {
+                                if (st.id === "GOAL" && team.sport === "soccer") {
+                                  setPendingGoal({ playerId: tapPlayerId, pos: tapMenu });
+                                } else {
+                                  logShot(tapPlayerId, st.id, tapMenu);
+                                  setTapMenu(null);
+                                  setTapPlayerId(null);
+                                }
+                              }}
+                              style={{
+                                flex: "1 1 auto",
+                                padding: "10px 8px",
+                                borderRadius: 8,
+                                border: `1px solid ${st.color}`,
+                                background: tapPlayerId ? "#0f2318" : "transparent",
+                                color: tapPlayerId ? st.color : "#3a5c46",
+                                fontSize: 12.5,
+                                fontWeight: 700,
+                              }}
+                            >
+                              {st.symbol} {st.label}
+                            </button>
+                          ))}
+                      </div>
+                      <button
+                        onClick={() => {
+                          setTapMenu(null);
+                          setTapPlayerId(null);
+                        }}
+                        style={{ marginTop: 12, width: "100%", padding: "8px 0", borderRadius: 8, border: "1px solid #3a5c46", background: "transparent", color: "#8fab9a", fontSize: 12.5 }}
+                      >
+                        Annulla
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <div style={{ color: "#8fab9a", fontSize: 11.5, fontWeight: 600, marginBottom: 6 }}>3. ASSIST? (opzionale)</div>
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                        {sortPlayers(players, team.sport)
+                          .filter((p) => p.id !== pendingGoal.playerId)
+                          .map((p) => (
+                            <button
+                              key={p.id}
+                              onClick={() => {
+                                logShot(pendingGoal.playerId, "GOAL", pendingGoal.pos, p.id);
+                                setPendingGoal(null);
+                                setTapMenu(null);
+                                setTapPlayerId(null);
+                              }}
+                              style={{
+                                width: 40,
+                                height: 40,
+                                borderRadius: "50%",
+                                border: "1px solid #3a5c46",
+                                background: "#0f2318",
+                                color: "#f5f3ee",
+                                fontFamily: "'Space Mono', monospace",
+                                fontWeight: 700,
+                                fontSize: 13,
+                              }}
+                            >
+                              {p.number || "-"}
+                            </button>
+                          ))}
+                      </div>
+                      <button
+                        onClick={() => {
+                          logShot(pendingGoal.playerId, "GOAL", pendingGoal.pos, null);
+                          setPendingGoal(null);
+                          setTapMenu(null);
+                          setTapPlayerId(null);
+                        }}
+                        style={{ marginTop: 12, width: "100%", padding: "8px 0", borderRadius: 8, border: "1px solid #3fae68", background: "#152e21", color: "#3fae68", fontSize: 12.5, fontWeight: 700 }}
+                      >
+                        Nessun assist / Conferma gol
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+          {team.sport === "basketball" && (
+            <>
+              <button
+                disabled={match.matchEnded}
+                onClick={() => setFtMenu(true)}
+                style={{
+                  width: "100%",
+                  marginTop: 10,
+                  padding: "11px 0",
+                  borderRadius: 8,
+                  border: "1px solid #3fae68",
+                  background: !match.matchEnded ? "#152e21" : "transparent",
+                  color: !match.matchEnded ? "#3fae68" : "#3a5c46",
+                  fontWeight: 700,
+                  fontSize: 13,
+                }}
+              >
+                🎯 Tiro libero (posizionato automaticamente sul dischetto)
+              </button>
+              {ftMenu && (
+                <div
+                  onClick={() => setFtMenu(false)}
+                  style={{
+                    position: "fixed",
+                    inset: 0,
+                    background: "rgba(10,20,15,0.72)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    padding: 12,
+                    zIndex: 20,
+                  }}
+                >
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    style={{ background: "#152e21", border: "1px solid #2c4a37", borderRadius: 12, padding: 14, width: "100%", maxWidth: 320 }}
+                  >
+                    <div style={{ color: "#8fab9a", fontSize: 11.5, fontWeight: 600, marginBottom: 6 }}>NUMERO TIRATORE (Tiro Libero)</div>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 14 }}>
+                      {sortPlayers(players, team.sport).map((p) => (
+                        <button
+                          key={p.id}
+                          onClick={() => {
+                            logShot(p.id, "FT", FT_SPOT);
+                            setFtMenu(false);
+                          }}
+                          style={{
+                            width: 40,
+                            height: 40,
+                            borderRadius: "50%",
+                            border: "1px solid #3a5c46",
+                            background: "#0f2318",
+                            color: "#f5f3ee",
+                            fontFamily: "'Space Mono', monospace",
+                            fontWeight: 700,
+                            fontSize: 13,
+                          }}
+                        >
+                          {p.number || "-"}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      onClick={() => setFtMenu(false)}
+                      style={{ width: "100%", padding: "8px 0", borderRadius: 8, border: "1px solid #3a5c46", background: "transparent", color: "#8fab9a", fontSize: 12.5 }}
+                    >
+                      Annulla
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
+        {/* RIGHT: player stats */}
+        <div style={{ flex: "1 1 420px", minWidth: 280 }}>
+          {(() => {
+            const sorted = sortPlayers(players, team.sport);
+            const onPitchPlayers = sorted.filter((p) => p.onPitch);
+            const benchPlayers = sorted.filter((p) => !p.onPitch);
+            const renderRow = (p) => (
+              <PlayerRow
+                key={p.id}
+                player={p}
+                sportCfg={sportCfg}
+                locked={match.matchEnded}
+                onOpenSub={() => setSubFor(p.id)}
+                onBump={(field, delta) => bump(p.id, field, delta)}
+              />
+            );
+            return (
+              <>
+                <div style={{ color: "#3fae68", fontWeight: 700, fontSize: 12.5, letterSpacing: 0.5, marginBottom: 6 }}>
+                  IN CAMPO ({onPitchPlayers.length})
+                </div>
+                <div style={{ display: "grid", gap: 8, marginBottom: 18 }}>
+                  {onPitchPlayers.length === 0 ? (
+                    <div style={{ color: "#6d8a78", fontSize: 12.5, padding: "6px 2px" }}>Nessun giocatore in campo.</div>
+                  ) : (
+                    onPitchPlayers.map(renderRow)
+                  )}
+                </div>
+
+                <div style={{ color: "#8fab9a", fontWeight: 700, fontSize: 12.5, letterSpacing: 0.5, marginBottom: 6 }}>
+                  PANCHINA ({benchPlayers.length})
+                </div>
+                <div style={{ display: "grid", gap: 8 }}>
+                  {benchPlayers.length === 0 ? (
+                    <div style={{ color: "#6d8a78", fontSize: 12.5, padding: "6px 2px" }}>Nessun giocatore in panchina.</div>
+                  ) : (
+                    benchPlayers.map(renderRow)
+                  )}
+                </div>
+              </>
+            );
+          })()}
+
+          {subFor &&
+            (() => {
+              const initiator = players.find((x) => x.id === subFor);
+              if (!initiator) return null;
+              const candidates = players.filter((x) => x.id !== subFor && x.onPitch !== initiator.onPitch && x.red === 0);
+              return (
+                <div
+                  onClick={() => setSubFor(null)}
+                  style={{
+                    position: "fixed",
+                    inset: 0,
+                    background: "rgba(10,20,15,0.72)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    padding: 16,
+                    zIndex: 40,
+                  }}
+                >
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    style={{ background: "#152e21", border: "1px solid #2c4a37", borderRadius: 12, padding: 16, width: "100%", maxWidth: 340 }}
+                  >
+                    <div style={{ color: "#f5f3ee", fontWeight: 700, fontSize: 14, marginBottom: 4 }}>
+                      Cambio per #{initiator.number} {initiator.name}
+                    </div>
+                    <div style={{ color: "#8fab9a", fontSize: 12, marginBottom: 12 }}>
+                      {initiator.onPitch ? "Scegli chi entra al suo posto:" : "Scegli chi esce per farlo entrare:"}
+                    </div>
+                    <div style={{ display: "grid", gap: 6 }}>
+                      {candidates.length === 0 && <div style={{ color: "#6d8a78", fontSize: 12.5 }}>Nessun giocatore disponibile.</div>}
+                      {candidates.map((c) => (
+                        <button
+                          key={c.id}
+                          onClick={() => (initiator.onPitch ? substitute(initiator.id, c.id) : substitute(c.id, initiator.id))}
+                          style={{
+                            textAlign: "left",
+                            padding: "10px 12px",
+                            borderRadius: 8,
+                            border: "1px solid #3a5c46",
+                            background: "#0f2318",
+                            color: "#f5f3ee",
+                            fontSize: 13,
+                          }}
+                        >
+                          #{c.number} {c.name} <span style={{ color: "#8fab9a", fontSize: 11.5 }}>({c.onPitch ? "in campo" : "panchina"})</span>
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      onClick={() => setSubFor(null)}
+                      style={{ marginTop: 12, width: "100%", padding: "8px 0", borderRadius: 8, border: "1px solid #3a5c46", background: "transparent", color: "#8fab9a", fontSize: 12.5 }}
+                    >
+                      Annulla
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+        </div>
+      </div>
+
+      <EventLog events={match.events || []} canUndo={canUndo} canRedo={canRedo} onUndo={undo} onRedo={redo} />
+    </div>
+  );
+}
+
+/* ================= STORICO PARTITE ================= */
+function MatchHistoryScreen({ data, team, onBack, billing, onOpenPlans }) {
+  const list = (data.matchHistory?.[team.id] || []).slice().reverse();
+  const [expandedId, setExpandedId] = useState(null);
+  const [exportBusyId, setExportBusyId] = useState(null);
+  const [exportMsg, setExportMsg] = useState("");
+
+  const download = async (entry) => {
+    setExportMsg("");
+    setExportBusyId(entry.id);
+    try {
+      const res = await callConsumeExport();
+      if (!res.allowed) {
+        setExportMsg(
+          res.reason === "plan"
+            ? `Il piano ${PLAN_LABELS[billing.plan]} non include l'export Excel. Passa a un piano superiore per sbloccarlo.`
+            : `Hai raggiunto il limite di export di questo mese per il piano ${PLAN_LABELS[billing.plan]}.`
+        );
+        setExportBusyId(null);
+        return;
+      }
+      const wb = generateReportWorkbook(team, entry.match, entry.players, entry.ourScore);
+      const safe = (s) => (s || "avversario").toString().replace(/[^a-z0-9]+/gi, "_");
+      const safeDate = (entry.date || "").replace(/[^0-9a-z]+/gi, "-");
+      downloadWorkbook(`Report_${safe(team.name)}_vs_${safe(entry.opponent)}_${safeDate}.xlsx`, wb);
+    } catch (e) {
+      setExportMsg("Errore durante la verifica del piano. Riprova.");
+    }
+    setExportBusyId(null);
+  };
+
+  if (billing.plan === "base") {
+    return (
+      <div className="cs-container" style={{ maxWidth: 820, margin: "0 auto", padding: "24px 20px 60px" }}>
+        <button onClick={onBack} style={backBtnStyle}>
+          ← Squadre
+        </button>
+        <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 26, color: "#f5f3ee", margin: "10px 0 4px" }}>
+          STORICO <span style={{ color: "#e8a33d" }}>{team.name.toUpperCase()}</span>
+        </div>
+        <div style={{ background: "#152e21", border: "1px solid #2c4a37", borderRadius: 12, padding: "26px 20px", marginTop: 20, textAlign: "center" }}>
+          <div style={{ color: "#f5f3ee", fontWeight: 700, fontSize: 15, marginBottom: 8 }}>Lo storico partite è una funzione Pro/Premium</div>
+          <div style={{ color: "#8fab9a", fontSize: 13, marginBottom: 16 }}>
+            Le tue partite vengono comunque salvate: passa a un piano superiore in qualsiasi momento per consultarle.
+          </div>
+          <button onClick={onOpenPlans} style={{ padding: "10px 18px", borderRadius: 8, border: "none", background: "#e8a33d", color: "#152e21", fontWeight: 700, fontSize: 13.5 }}>
+            Vedi i piani
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="cs-container" style={{ maxWidth: 820, margin: "0 auto", padding: "24px 20px 60px" }}>
+      <button onClick={onBack} style={backBtnStyle}>
+        ← Squadre
+      </button>
+      <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 26, color: "#f5f3ee", margin: "10px 0 4px" }}>
+        STORICO <span style={{ color: "#e8a33d" }}>{team.name.toUpperCase()}</span>
+      </div>
+      <div style={{ color: "#8fab9a", fontSize: 13, marginBottom: 12 }}>
+        {list.length} partit{list.length === 1 ? "a" : "e"} conclus{list.length === 1 ? "a" : "e"}
+      </div>
+      {exportMsg && (
+        <div style={{ color: "#e8c33d", fontSize: 12.5, marginBottom: 14, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          {exportMsg}
+          <button onClick={onOpenPlans} style={{ padding: "5px 10px", borderRadius: 6, border: "none", background: "#e8a33d", color: "#152e21", fontWeight: 700, fontSize: 11.5 }}>
+            Vedi piani
+          </button>
+        </div>
+      )}
+
+      {list.length === 0 && (
+        <div style={{ color: "#6d8a78", fontSize: 14, padding: "30px 0", textAlign: "center" }}>
+          Nessuna partita conclusa ancora. Le partite terminate compariranno qui.
+        </div>
+      )}
+
+      <div style={{ display: "grid", gap: 10 }}>
+        {list.map((entry) => (
+          <div key={entry.id} style={{ background: "#152e21", border: "1px solid #2c4a37", borderRadius: 12, padding: "14px 16px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+              <div>
+                <div style={{ color: "#f5f3ee", fontWeight: 700, fontSize: 15 }}>
+                  {team.name} <span style={{ color: "#3fae68" }}>{entry.ourScore}</span>
+                  {"  –  "}
+                  <span style={{ color: "#c1443b" }}>{entry.opponentGoals}</span> {entry.opponent || "Avversario"}
+                </div>
+                <div style={{ color: "#8fab9a", fontSize: 12 }}>
+                  {entry.date || "-"} · {entry.startTime || "-"} — {entry.endTime || "-"}
+                </div>
+              </div>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button
+                  onClick={() => setExpandedId(expandedId === entry.id ? null : entry.id)}
+                  style={{ padding: "7px 12px", borderRadius: 7, border: "1px solid #3a5c46", background: "transparent", color: "#cfe0d4", fontSize: 12.5 }}
+                >
+                  {expandedId === entry.id ? "Chiudi" : "Dettagli"}
+                </button>
+                <button
+                  disabled={exportBusyId === entry.id}
+                  onClick={() => download(entry)}
+                  style={{ padding: "7px 12px", borderRadius: 7, border: "1px solid #3fae68", background: "#0f2318", color: "#3fae68", fontWeight: 700, fontSize: 12.5 }}
+                >
+                  {exportBusyId === entry.id ? "Verifica…" : "⬇ Excel"}
+                </button>
+              </div>
+            </div>
+            {expandedId === entry.id && (
+              <div style={{ marginTop: 12 }}>
+                <EventLog events={entry.match.events || []} canUndo={false} canRedo={false} onUndo={() => {}} onRedo={() => {}} />
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function EventLog({ events, canUndo, canRedo, onUndo, onRedo }) {  const lastEvent = events[events.length - 1] || null;
+
+  return (
+    <div style={{ marginTop: 20, background: "#152e21", border: "1px solid #2c4a37", borderRadius: 12, padding: 16 }}>
+      <div style={{ color: "#f5f3ee", fontWeight: 700, fontSize: 14, marginBottom: 4 }}>Cronologia Eventi</div>
+      <div style={{ color: "#8fab9a", fontSize: 11.5, marginBottom: 12 }}>
+        Le frecce annullano o ripristinano l'ultimo evento registrato (es. un gol assegnato per errore).
+      </div>
+
+      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14 }}>
+        <button
+          onClick={onUndo}
+          disabled={!canUndo}
+          title="Annulla l'ultimo evento"
+          style={{
+            padding: "10px 14px",
+            borderRadius: 8,
+            border: canUndo ? "1px solid #c1443b" : "1px solid #2c4a37",
+            background: "transparent",
+            color: canUndo ? "#c1443b" : "#3a5c46",
+            fontSize: 16,
+            fontWeight: 700,
+          }}
+        >
+          ‹ Annulla
+        </button>
+        <div style={{ flex: 1, background: "#0f2318", border: "1px solid #2c4a37", borderRadius: 8, padding: "10px 14px", textAlign: "center" }}>
+          {lastEvent ? (
+            <>
+              <div style={{ color: "#8fab9a", fontSize: 11 }}>
+                Ultimo evento · {pad2(lastEvent.minute)}':{pad2(lastEvent.second)}"
+              </div>
+              <div style={{ color: "#e8a33d", fontWeight: 700, fontSize: 15, marginTop: 2 }}>{lastEvent.type}</div>
+              <div style={{ color: "#f5f3ee", fontSize: 13 }}>
+                {lastEvent.player}
+                {lastEvent.details ? ` — ${lastEvent.details}` : ""}
+              </div>
+            </>
+          ) : (
+            <div style={{ color: "#6d8a78", fontSize: 12.5 }}>Nessun evento registrato ancora.</div>
+          )}
+        </div>
+        <button
+          onClick={onRedo}
+          disabled={!canRedo}
+          title="Ripristina l'evento annullato"
+          style={{
+            padding: "10px 14px",
+            borderRadius: 8,
+            border: canRedo ? "1px solid #3fae68" : "1px solid #2c4a37",
+            background: "transparent",
+            color: canRedo ? "#3fae68" : "#3a5c46",
+            fontSize: 16,
+            fontWeight: 700,
+          }}
+        >
+          Ripristina ›
+        </button>
+      </div>
+
+      {events.length > 0 && (
+        <div style={{ maxHeight: 220, overflowY: "auto", display: "grid", gap: 4 }}>
+          {events.map((ev, i) => (
+            <div
+              key={ev.id}
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                gap: 8,
+                padding: "6px 10px",
+                borderRadius: 6,
+                background: i === events.length - 1 ? "#2a3d24" : "transparent",
+                border: i === events.length - 1 ? "1px solid #e8a33d" : "1px solid transparent",
+                fontSize: 12.5,
+              }}
+            >
+              <span style={{ color: "#8fab9a", fontFamily: "'Space Mono', monospace", minWidth: 54 }}>
+                {pad2(ev.minute)}':{pad2(ev.second)}"
+              </span>
+              <span style={{ color: "#e8a33d", flex: "0 0 130px" }}>{ev.type}</span>
+              <span style={{ color: "#f5f3ee", flex: 1 }}>{ev.player}</span>
+              <span style={{ color: "#8fab9a" }}>{ev.details}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PenaltyShootout({ match, addPenalty, endMatch, teamName, opponent }) {
+  const our = match.penalties?.our || [];
+  const opp = match.penalties?.opp || [];
+  const ourScore = our.filter((r) => r === "G").length;
+  const oppScore = opp.filter((r) => r === "G").length;
+  const rounds = Math.max(our.length, opp.length, 1);
+
+  return (
+    <div
+      style={{
+        background: "linear-gradient(180deg,#0d1f16,#0a1810)",
+        border: "1px solid #2c4a37",
+        borderRadius: 14,
+        padding: "18px 20px",
+        marginBottom: 18,
+      }}
+    >
+      <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 20, color: "#f5f3ee", marginBottom: 4 }}>
+        RIGORI
+      </div>
+      <div style={{ color: "#8fab9a", fontSize: 13, marginBottom: 14 }}>
+        {teamName} <span style={{ color: "#3fae68", fontWeight: 700 }}>{ourScore}</span> —{" "}
+        <span style={{ color: "#c1443b", fontWeight: 700 }}>{oppScore}</span> {opponent || "Avversario"}
+      </div>
+
+      <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 16 }}>
+        <button onClick={() => addPenalty("us", "G")} style={penBtnStyle("#3fae68")}>
+          + Gol ({teamName.split(" ")[0]})
+        </button>
+        <button onClick={() => addPenalty("us", "X")} style={penBtnStyle("#c1443b")}>
+          + Sbagliato ({teamName.split(" ")[0]})
+        </button>
+        <button onClick={() => addPenalty("opp", "G")} style={penBtnStyle("#3fae68")}>
+          + Gol ({opponent || "Avversario"})
+        </button>
+        <button onClick={() => addPenalty("opp", "X")} style={penBtnStyle("#c1443b")}>
+          + Sbagliato ({opponent || "Avversario"})
+        </button>
+      </div>
+
+      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+        <thead>
+          <tr>
+            <th style={thStyle}>Tiro</th>
+            <th style={thStyle}>{teamName}</th>
+            <th style={thStyle}>{opponent || "Avversario"}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {Array.from({ length: rounds }).map((_, i) => (
+            <tr key={i}>
+              <td style={tdStyle}>{i + 1}</td>
+              <td style={tdStyle}>
+                <ResultBadge value={our[i]} />
+              </td>
+              <td style={tdStyle}>
+                <ResultBadge value={opp[i]} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <button
+        onClick={endMatch}
+        style={{ marginTop: 16, padding: "10px 18px", borderRadius: 8, border: "1px solid #3a5c46", background: "transparent", color: "#8fab9a", fontSize: 13 }}
+      >
+        Termina partita
+      </button>
+    </div>
+  );
+}
+const penBtnStyle = (color) => ({
+  padding: "9px 14px",
+  borderRadius: 8,
+  border: `1px solid ${color}`,
+  background: "#152e21",
+  color,
+  fontWeight: 700,
+  fontSize: 12.5,
+});
+const thStyle = { textAlign: "center", color: "#8fab9a", padding: "6px 4px", borderBottom: "1px solid #2c4a37" };
+const tdStyle = { textAlign: "center", color: "#f5f3ee", padding: "6px 4px", borderBottom: "1px solid #1c3324" };
+function ResultBadge({ value }) {
+  if (!value) return <span style={{ color: "#3a5c46" }}>—</span>;
+  return value === "G" ? (
+    <span style={{ color: "#3fae68", fontWeight: 700 }}>● Gol</span>
+  ) : (
+    <span style={{ color: "#c1443b", fontWeight: 700 }}>✕ Sbagliato</span>
+  );
+}
+
+const COURT_BASKETBALL_RATIO = 963 / 709; // larghezza/altezza dell'immagine reale del campo
+
+function ShotSurface({ sport, sportCfg, onTap, shotEvents }) {
+  const ref = useRef(null);
+  const handleClick = (e) => {
+    const rect = ref.current.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * 100;
+    const y = ((e.clientY - rect.top) / rect.height) * 100;
+    onTap({ x, y });
+  };
+
+  const typeById = {};
+  sportCfg.shotTypes.forEach((s) => (typeById[s.id] = s));
+  const isBasketball = sport !== "soccer";
+
+  return (
+    <div
+      ref={ref}
+      onClick={handleClick}
+      style={{
+        position: "relative",
+        width: "100%",
+        aspectRatio: isBasketball ? `${COURT_BASKETBALL_RATIO} / 1` : "2 / 3",
+        background: isBasketball
+          ? `url(${courtBasketballImg})`
+          : "#1f4a2f",
+        backgroundSize: "100% 100%",
+        backgroundPosition: "center",
+        backgroundRepeat: "no-repeat",
+        border: "2px solid #cfe0d4",
+        borderRadius: 10,
+        cursor: "crosshair",
+        overflow: "hidden",
+        maxWidth: isBasketball ? "100%" : 480,
+        margin: isBasketball ? 0 : "0 auto",
+      }}
+    >
+      {sport === "soccer" && <SoccerFieldLines />}
+      {shotEvents.map((ev) => {
+        const t = typeById[ev.type];
+        if (!t) return null;
+        const isGoalLike = ev.type === "GOAL" || ev.type === "M3";
+        // il basket dell'immagine è sempre in alto; per il calcio punta verso la porta più vicina
+        const rotation = isBasketball ? 0 : ev.y < 50 ? 0 : 180;
+        return (
+          <div
+            key={ev.id}
+            title={t.label}
+            style={{
+              position: "absolute",
+              left: `${ev.x}%`,
+              top: `${ev.y}%`,
+              transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
+              color: t.color,
+              fontSize: isGoalLike ? 20 : 15,
+              textShadow: "0 0 3px rgba(0,0,0,0.6)",
+              pointerEvents: "none",
+              lineHeight: 1,
+            }}
+          >
+            {t.symbol}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function SoccerFieldLines() {
+  const line = { stroke: "#cfe0d4", strokeWidth: 1, fill: "none", opacity: 0.75 };
+  return (
+    <svg viewBox="0 0 200 300" style={{ width: "100%", height: "100%", position: "absolute", top: 0, left: 0 }}>
+      <rect x="2" y="2" width="196" height="296" style={line} />
+      <line x1="2" y1="150" x2="198" y2="150" style={line} />
+      <circle cx="100" cy="150" r="28" style={line} />
+      <rect x="45" y="2" width="110" height="45" style={line} />
+      <rect x="70" y="2" width="60" height="18" style={line} />
+      <rect x="45" y="253" width="110" height="45" style={line} />
+      <rect x="70" y="280" width="60" height="18" style={line} />
+    </svg>
+  );
+}
+
+function PlayerRow({ player: p, sportCfg, onOpenSub, onBump, locked }) {
+  const totalShots = Object.values(p.shots).reduce((a, b) => a + b, 0);
+  const madeKeys = sportCfg === SPORTS.soccer ? ["ON_TARGET", "GOAL"] : ["M2", "M3", "FT"];
+  const made = madeKeys.reduce((a, k) => a + (p.shots[k] || 0), 0);
+  const pct = totalShots ? Math.round((made / totalShots) * 100) : 0;
+  const expelled = p.red > 0;
+  const isKeeper = sportCfg === SPORTS.soccer && p.position === "Portiere";
+
+  return (
+    <div
+      style={{
+        background: "#152e21",
+        border: "1px solid #2c4a37",
+        borderRadius: 10,
+        padding: "10px 12px",
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div
+            style={{
+              width: 26,
+              height: 26,
+              borderRadius: "50%",
+              background: "#0f2318",
+              border: "1px solid #3a5c46",
+              color: "#e8a33d",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontFamily: "'Space Mono', monospace",
+              fontSize: 12,
+              fontWeight: 700,
+            }}
+          >
+            {p.number || "-"}
+          </div>
+          <div style={{ color: "#f5f3ee", fontWeight: 700, fontSize: 13.5 }}>{p.name}</div>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{ color: "#8fab9a", fontFamily: "'Space Mono', monospace", fontSize: 12.5 }}>{fmt(p.secondsPlayed)}</div>
+          {expelled ? (
+            <div
+              style={{
+                fontSize: 11,
+                padding: "5px 9px",
+                borderRadius: 6,
+                border: "1px solid #c1443b",
+                background: "#2a1e1e",
+                color: "#c1443b",
+                fontWeight: 700,
+              }}
+            >
+              ESPULSO
+            </div>
+          ) : (
+            <button
+              disabled={locked}
+              onClick={onOpenSub}
+              style={{
+                fontSize: 11,
+                padding: "5px 9px",
+                borderRadius: 6,
+                border: p.onPitch ? "1px solid #3fae68" : "1px solid #3a5c46",
+                background: p.onPitch ? "#183823" : "transparent",
+                color: locked ? "#3a5c46" : p.onPitch ? "#3fae68" : "#8fab9a",
+                fontWeight: 700,
+              }}
+            >
+              {p.onPitch ? "IN CAMPO ⇄" : "PANCHINA ⇄"}
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8, fontSize: 11 }}>
+        <Stat label={sportCfg.accuracyLabel} value={`${pct}%`} accent="#e8a33d" />
+        {sportCfg === SPORTS.soccer && <Stat label="Gol" value={p.shots.GOAL} accent="#3fae68" />}
+        {sportCfg === SPORTS.soccer &&
+          (isKeeper ? (
+            <Stat label="Parate" value={p.saves || 0} accent="#5b9bd5" />
+          ) : (
+            <Stat label="Assist" value={p.assists || 0} accent="#5b9bd5" />
+          ))}
+        <StatBump label="Palle recuperate" value={p.ballsRecovered} disabled={locked} onDec={() => onBump("ballsRecovered", -1)} onInc={() => onBump("ballsRecovered", 1)} />
+        <StatBump label="Palle perse" value={p.ballsLost} disabled={locked} onDec={() => onBump("ballsLost", -1)} onInc={() => onBump("ballsLost", 1)} />
+        <StatBump label="Falli commessi" value={p.foulsCommitted} disabled={locked} onDec={() => onBump("foulsCommitted", -1)} onInc={() => onBump("foulsCommitted", 1)} />
+        <StatBump label="Falli subiti" value={p.foulsSuffered} disabled={locked} onDec={() => onBump("foulsSuffered", -1)} onInc={() => onBump("foulsSuffered", 1)} />
+        {sportCfg === SPORTS.soccer && (
+          <>
+            <StatBump label="Gialli" value={p.yellow} color="#e8c33d" disabled={locked} onDec={() => onBump("yellow", -1)} onInc={() => onBump("yellow", 1)} />
+            <StatBump label="Rossi" value={p.red} color="#c1443b" disabled={locked} onDec={() => onBump("red", -1)} onInc={() => onBump("red", 1)} />
+          </>
+        )}
+      </div>
+    </div>
+
+  );
+}
+
+function Stat({ label, value, accent }) {
+  return (
+    <div style={{ background: "#0f2318", border: "1px solid #2c4a37", borderRadius: 6, padding: "5px 8px", color: "#cfe0d4" }}>
+      <span style={{ color: accent, fontWeight: 700, fontFamily: "'Space Mono', monospace" }}>{value}</span>{" "}
+      <span style={{ color: "#8fab9a" }}>{label}</span>
+    </div>
+  );
+}
+function StatBump({ label, value, onDec, onInc, color = "#cfe0d4", disabled = false }) {
+  return (
+    <div style={{ background: "#0f2318", border: "1px solid #2c4a37", borderRadius: 6, padding: "3px 6px", display: "flex", alignItems: "center", gap: 6, color: "#8fab9a" }}>
+      <button
+        disabled={disabled}
+        onClick={(e) => {
+          e.stopPropagation();
+          onDec();
+        }}
+        style={{ background: "transparent", border: "none", color: disabled ? "#3a5c46" : "#8fab9a", fontSize: 13, padding: "0 3px" }}
+      >
+        −
+      </button>
+      <span style={{ color, fontWeight: 700, fontFamily: "'Space Mono', monospace", minWidth: 12, textAlign: "center" }}>{value}</span>
+      <button
+        disabled={disabled}
+        onClick={(e) => {
+          e.stopPropagation();
+          onInc();
+        }}
+        style={{ background: "transparent", border: "none", color: disabled ? "#3a5c46" : "#8fab9a", fontSize: 13, padding: "0 3px" }}
+      >
+        +
+      </button>
+      <span style={{ fontSize: 10 }}>{label}</span>
+    </div>
+  );
+}

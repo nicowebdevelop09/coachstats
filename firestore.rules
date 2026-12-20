@@ -1,0 +1,26 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /coaches/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+
+      // Il client può creare/aggiornare SOLO payload/updatedAt (i dati dell'app:
+      // squadre, rose, partite). Il campo "billing" (piano abbonamento, contatori
+      // export, id Stripe...) è scritto esclusivamente dalle Vercel Serverless Functions con
+      // l'Admin SDK, che bypassa queste regole: il client non può mai alterarlo,
+      // né sbloccarsi da solo un piano superiore.
+      allow create: if request.auth != null && request.auth.uid == uid
+                    && request.resource.data.keys().hasOnly(['payload', 'updatedAt']);
+
+      allow update: if request.auth != null && request.auth.uid == uid
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['payload', 'updatedAt']);
+    }
+
+    // I codici prepagati sono gestiti esclusivamente dalle Vercel Serverless Functions
+    // (/api/create-redemption-code, /api/redeem-code, /api/list-redemption-codes) con l'Admin SDK.
+    // Nessun accesso diretto dal client, né in lettura né in scrittura.
+    match /redemptionCodes/{code} {
+      allow read, write: if false;
+    }
+  }
+}
