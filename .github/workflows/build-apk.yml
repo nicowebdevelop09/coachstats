@@ -1,0 +1,49 @@
+name: Build APK Android
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: npm install --no-audit --no-fund
+      - name: Build web
+        run: npm run build
+        env:
+          VITE_API_BASE_URL: ${{ secrets.VITE_API_BASE_URL }}
+      - name: Crea progetto Android (appId e nome da capacitor.config.json)
+        run: npx cap add android
+      - name: Firebase Android (google-services.json nella radice del repo)
+        run: |
+          if [ -f google-services.json ]; then cp google-services.json android/app/google-services.json; else echo "google-services.json non trovato: salto"; fi
+      - name: Icona dell'app = logo del sito (public/favicon.png)
+        run: |
+          mkdir -p assets
+          cp public/favicon.png assets/icon.png
+          npx --yes @capacitor/assets generate --android --iconBackgroundColor '#122820' --iconBackgroundColorDark '#122820'
+      - name: Versione dal package.json (a.b -> versionName a.b, versionCode a*100+b)
+        run: |
+          V=$(node -p "require('./package.json').version")
+          CODE=$(node -p "const [a,b]=require('./package.json').version.split('.').map(Number); a*100+(b||0)")
+          sed -i "s/versionCode 1/versionCode $CODE/; s/versionName \"1.0\"/versionName \"$V\"/" android/app/build.gradle
+          grep -n "versionCode\|versionName" android/app/build.gradle
+      - run: npx cap sync android
+      - name: Compila APK
+        working-directory: android
+        run: ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CoachStats-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk

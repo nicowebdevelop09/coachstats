@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "273134695977",
+    "project_id": "coachstats-2026",
+    "storage_bucket": "coachstats-2026.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:273134695977:android:5ee5eb1acbf5b43acf4e38",
+        "android_client_info": {
+          "package_name": "com.coachstats"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "273134695977-nrsu71lkc5g1r6g3ioi4q2d2v22186m6.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCIJTDYJ2ErVrilQENd5YVBwFOj0OBUvmw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "273134695977-nrsu71lkc5g1r6g3ioi4q2d2v22186m6.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

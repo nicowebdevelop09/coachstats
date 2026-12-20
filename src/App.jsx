@@ -8,10 +8,16 @@ import {
   signOut,
   GoogleAuthProvider,
   signInWithPopup,
+  deleteUser,
 } from "firebase/auth";
 import { doc, getDoc, setDoc, onSnapshot, serverTimestamp } from "firebase/firestore";
 import * as XLSX from "xlsx";
 import courtBasketballImg from "./assets/court-basketball.png";
+import { Capacitor } from "@capacitor/core";
+import Landing from "./Landing.jsx";
+import { LegalPage, CookieBanner, LEGAL_ROUTES } from "./Legal.jsx";
+import { LEGAL } from "./legalConfig";
+import pkg from "../package.json";
 
 /* ---------------- piani di abbonamento ---------------- */
 const PLAN_LABELS = { base: "Base", pro: "Pro", premium: "Premium" };
@@ -345,6 +351,15 @@ function authErrorMessage(code) {
   return map[code] || "Si è verificato un errore. Riprova.";
 }
 
+// Route basate sull'hash: "#/privacy", "#/accedi"... (gli ancoraggi della home, tipo "#piani", sono ignorati)
+function readRoute() {
+  return location.hash.startsWith("#/") ? location.hash.slice(2) : "";
+}
+// Conserviamo solo la conferma di maggiore età (non la data di nascita) e la versione dei Termini accettata.
+function ageProfile() {
+  return { over18: true, ageConfirmedAt: new Date().toISOString(), termsVersion: LEGAL.termsVersion };
+}
+
 /* ================= APP ================= */
 export default function App() {
   const [user, setUser] = useState(undefined); // undefined = ancora da determinare, null = non loggato
@@ -355,13 +370,27 @@ export default function App() {
   const [authError, setAuthError] = useState("");
   const [authInfo, setAuthInfo] = useState("");
   const [billing, setBilling] = useState(DEFAULT_BILLING);
+  const [route, setRoute] = useState(() => readRoute());
+  const pendingAge = useRef(false); // true se l'utente ha appena confermato età/termini nel form di registrazione
   const saveTimer = useRef(null);
+
+  useEffect(() => {
+    const onHash = () => setRoute(readRoute());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (u) => {
       setUser(u);
       if (u) {
-        setData(await fetchCoachData(u.uid));
+        let d = await fetchCoachData(u.uid);
+        if (pendingAge.current && !d.profile?.over18) {
+          d = { ...d, profile: { ...(d.profile || {}), ...ageProfile() } };
+          saveCoachData(u.uid, d);
+        }
+        pendingAge.current = false;
+        setData(d);
         setScreen("teams");
       } else {
         setData(null);
@@ -392,9 +421,11 @@ export default function App() {
     setAuthError("");
     setAuthInfo("");
     setAuthBusy(true);
+    pendingAge.current = true;
     try {
       await createUserWithEmailAndPassword(auth, email, password);
     } catch (e) {
+      pendingAge.current = false;
       setAuthError(authErrorMessage(e.code));
     }
     setAuthBusy(false);
@@ -410,10 +441,11 @@ export default function App() {
     }
     setAuthBusy(false);
   };
-  const handleGoogleSignIn = async () => {
+  const handleGoogleSignIn = async (ageConfirmed) => {
     setAuthError("");
     setAuthInfo("");
     setAuthBusy(true);
+    pendingAge.current = !!ageConfirmed;
     try {
       await signInWithPopup(auth, new GoogleAuthProvider());
     } catch (e) {
@@ -437,16 +469,56 @@ export default function App() {
     }
     setAuthBusy(false);
   };
+  const confirmAge = () => {
+    const next = { ...data, profile: { ...(data.profile || {}), ...ageProfile() } };
+    setData(next);
+    saveCoachData(user.uid, next);
+  };
+  const rejectMinor = async () => {
+    try {
+      await deleteUser(auth.currentUser);
+    } catch (e) {
+      /* se non si può eliminare, esce comunque */
+    }
+    await signOut(auth).catch(() => {});
+    setAuthError(`Coach Stats è riservato a chi ha almeno ${LEGAL.minAge} anni.`);
+    location.hash = "#/accedi";
+  };
+  const goHome = () => {
+    if (location.hash) history.replaceState(null, "", location.pathname);
+    setRoute("");
+    window.scrollTo(0, 0);
+  };
   const handleLogout = async () => {
     await signOut(auth);
+    goHome();
     setActiveTeamId(null);
     setScreen("teams");
   };
 
+  if (LEGAL_ROUTES.includes(route)) {
+    return (
+      <>
+        <LegalPage page={route} onBack={(e) => { e?.preventDefault?.(); goHome(); }} />
+        <CookieBanner />
+      </>
+    );
+  }
   if (user === undefined) return <FullscreenMsg text="Caricamento…" />;
+  if (!user && route !== "accedi" && route !== "registrati") {
+    return (
+      <>
+        <Landing onLogin={() => (location.hash = "#/accedi")} onSignup={() => (location.hash = "#/registrati")} version={pkg.version} />
+        <CookieBanner />
+      </>
+    );
+  }
   if (!user) {
     return (
+      <>
       <LoginScreen
+        initialMode={route === "registrati" ? "signup" : "signin"}
+        onBack={goHome}
         onSignIn={handleSignIn}
         onSignUp={handleSignUp}
         onGoogleSignIn={handleGoogleSignIn}
@@ -455,9 +527,12 @@ export default function App() {
         error={authError}
         info={authInfo}
       />
+      <CookieBanner />
+      </>
     );
   }
   if (!data) return <FullscreenMsg text="Caricamento…" />;
+  if (!data.profile?.over18) return <AgeGateScreen onConfirm={confirmAge} onReject={rejectMinor} />;
 
   const activeTeam = data.teams.find((t) => t.id === activeTeamId);
 
@@ -505,7 +580,7 @@ export default function App() {
   };
 
   return (
-    <div style={{ minHeight: "100vh", background: "#122820", fontFamily: "'Inter', sans-serif" }}>
+    <div className="cs-root" style={{ minHeight: "100vh", background: "#122820", fontFamily: "'Inter', sans-serif" }}>
       <style>{`
         * { box-sizing: border-box; }
         ${FONT_IMPORT}
@@ -517,6 +592,18 @@ export default function App() {
         button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #e8a33d; outline-offset:2px; }
         input, select { touch-action: manipulation; }
 
+        html { -webkit-text-size-adjust: 100%; }
+        .cs-root { min-height: 100dvh !important; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+        img { max-width: 100%; }
+
+        /* tablet e PC: usa meglio lo spazio nelle schermate a colonna stretta */
+        @media (min-width: 900px) {
+          .cs-container[style*="max-width: 760px"], .cs-container[style*="max-width: 820px"] { max-width: 980px !important; }
+        }
+        @media (min-width: 1400px) {
+          .cs-container[style*="max-width: 1100px"], .cs-container[style*="max-width: 1040px"] { max-width: 1240px !important; }
+        }
+
         /* touch targets: minimo 40px sui dispositivi touch, come da linee guida tablet/telefono */
         @media (hover: none) and (pointer: coarse) {
           button { min-height: 40px; }
@@ -525,6 +612,7 @@ export default function App() {
         /* telefono verticale: riduci i margini laterali per guadagnare spazio */
         @media (max-width: 480px) {
           .cs-container { padding-left: 10px !important; padding-right: 10px !important; }
+          input, select, textarea { font-size: 16px !important; } /* evita lo zoom automatico su iPhone */
         }
 
         /* telefono orizzontale / tablet con poca altezza: riduci i padding verticali */
@@ -575,6 +663,7 @@ export default function App() {
         <MatchHistoryScreen data={data} team={activeTeam} onBack={() => setScreen("teams")} billing={billing} onOpenPlans={() => setScreen("plans")} />
       )}
       {screen === "plans" && <PlansScreen billing={billing} onBack={() => setScreen("teams")} coachEmail={user.email} />}
+      <CookieBanner />
     </div>
   );
 }
@@ -940,11 +1029,59 @@ function FullscreenMsg({ text }) {
   );
 }
 
-/* ================= LOGIN ================= */
-function LoginScreen({ onSignIn, onSignUp, onGoogleSignIn, onPasswordReset, loading, error, info }) {
-  const [mode, setMode] = useState("signin"); // signin | signup
+/* ================= LOGIN / REGISTRAZIONE ================= */
+const MIN_AGE = LEGAL.minAge;
+
+function ageFromDate(iso) {
+  if (!iso) return null;
+  const b = new Date(iso + "T00:00:00");
+  if (isNaN(b.getTime())) return null;
+  const now = new Date();
+  let age = now.getFullYear() - b.getFullYear();
+  const m = now.getMonth() - b.getMonth();
+  if (m < 0 || (m === 0 && now.getDate() < b.getDate())) age--;
+  return age;
+}
+const todayIso = () => new Date().toISOString().slice(0, 10);
+
+function AgeFields({ birth, setBirth, accepted, setAccepted }) {
+  const age = ageFromDate(birth);
+  const tooYoung = age !== null && age < MIN_AGE;
+  return (
+    <>
+      <label style={{ color: "#cfe0d4", fontSize: 12, fontWeight: 600, letterSpacing: 0.5 }}>DATA DI NASCITA</label>
+      <input
+        type="date"
+        value={birth}
+        max={todayIso()}
+        onChange={(e) => setBirth(e.target.value)}
+        style={{ width: "100%", marginTop: 8, marginBottom: 6, padding: "12px 14px", borderRadius: 10, border: `1px solid ${tooYoung ? "#c1443b" : "#3a5c46"}`, background: "#0f2318", color: "#f5f3ee", fontSize: 15 }}
+      />
+      <div style={{ fontSize: 12, color: tooYoung ? "#e8867a" : "#6d8a78", marginBottom: 14 }}>
+        {tooYoung ? `Devi avere almeno ${MIN_AGE} anni per usare Coach Stats.` : `Il servizio è riservato a chi ha almeno ${MIN_AGE} anni.`}
+      </div>
+      <label style={{ display: "flex", gap: 10, alignItems: "flex-start", marginBottom: 16, color: "#cfe0d4", fontSize: 12.5, lineHeight: 1.5, cursor: "pointer" }}>
+        <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} style={{ marginTop: 2, width: 18, height: 18, accentColor: "#e8a33d", flexShrink: 0 }} />
+        <span>
+          Dichiaro di avere almeno {MIN_AGE} anni e accetto i{" "}
+          <a href="#/termini" style={{ color: "#e8a33d" }}>Termini e Condizioni</a> e la{" "}
+          <a href="#/privacy" style={{ color: "#e8a33d" }}>Privacy Policy</a>.
+        </span>
+      </label>
+    </>
+  );
+}
+
+export function LoginScreen({ initialMode = "signin", onBack, onSignIn, onSignUp, onGoogleSignIn, onPasswordReset, loading, error, info }) {
+  const [mode, setMode] = useState(initialMode); // signin | signup
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [birth, setBirth] = useState("");
+  const [accepted, setAccepted] = useState(false);
+  const [localError, setLocalError] = useState("");
+  const isNative = Capacitor.isNativePlatform();
+
+  useEffect(() => setMode(initialMode), [initialMode]);
 
   const inputStyle = {
     width: "100%",
@@ -959,16 +1096,36 @@ function LoginScreen({ onSignIn, onSignUp, onGoogleSignIn, onPasswordReset, load
   };
   const labelStyle = { color: "#cfe0d4", fontSize: 12, fontWeight: 600, letterSpacing: 0.5 };
 
+  // controlla età e consenso (solo in registrazione); ritorna i dati da salvare oppure null
+  const checkAge = () => {
+    const age = ageFromDate(birth);
+    if (age === null) return setLocalError("Inserisci la tua data di nascita."), null;
+    if (age < MIN_AGE) return setLocalError(`Devi avere almeno ${MIN_AGE} anni per registrarti.`), null;
+    if (!accepted) return setLocalError("Per continuare devi accettare i Termini e la Privacy Policy."), null;
+    setLocalError("");
+    return { over18: true };
+  };
+
   const submit = () => {
     if (!email.trim() || !password || loading) return;
-    if (mode === "signin") onSignIn(email.trim(), password);
-    else onSignUp(email.trim(), password);
+    if (mode === "signin") {
+      setLocalError("");
+      onSignIn(email.trim(), password);
+    } else if (checkAge()) onSignUp(email.trim(), password);
   };
+
+  const google = () => {
+    if (mode === "signup" && !checkAge()) return;
+    setLocalError("");
+    onGoogleSignIn(mode === "signup");
+  };
+
+  const shownError = localError || error;
 
   return (
     <div
       style={{
-        minHeight: "100vh",
+        minHeight: "100dvh",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -983,18 +1140,24 @@ function LoginScreen({ onSignIn, onSignUp, onGoogleSignIn, onPasswordReset, load
           background: "#152e21",
           border: "1px solid #2c4a37",
           borderRadius: 16,
-          padding: "40px 36px",
-          width: 380,
+          padding: "32px 28px",
+          width: 400,
           maxWidth: "100%",
           boxShadow: "0 20px 60px rgba(0,0,0,0.4)",
         }}
       >
-        <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 42, letterSpacing: 1, color: "#f5f3ee", lineHeight: 1, marginBottom: 4 }}>
-          COACH<span style={{ color: "#e8a33d" }}>STATS</span>
+        {onBack && (
+          <button onClick={onBack} style={{ background: "none", border: "none", color: "#8fab9a", fontSize: 13, padding: 0, marginBottom: 14 }}>
+            ← Torna al sito
+          </button>
+        )}
+        <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 4 }}>
+          <img src="/favicon.png" alt="" width="40" height="40" style={{ borderRadius: 9 }} />
+          <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 38, letterSpacing: 1, color: "#f5f3ee", lineHeight: 1 }}>
+            COACH<span style={{ color: "#e8a33d" }}>STATS</span>
+          </div>
         </div>
-        <div style={{ color: "#9db8a8", fontSize: 13, marginBottom: 24 }}>
-          Traccia le prestazioni dei tuoi giocatori, partita dopo partita.
-        </div>
+        <div style={{ color: "#9db8a8", fontSize: 13, marginBottom: 22 }}>Traccia le prestazioni dei tuoi giocatori, partita dopo partita.</div>
 
         <div style={{ display: "flex", gap: 6, marginBottom: 20, background: "#0f2318", borderRadius: 10, padding: 4 }}>
           {[
@@ -1003,7 +1166,10 @@ function LoginScreen({ onSignIn, onSignUp, onGoogleSignIn, onPasswordReset, load
           ].map((m) => (
             <button
               key={m.id}
-              onClick={() => setMode(m.id)}
+              onClick={() => {
+                setMode(m.id);
+                setLocalError("");
+              }}
               style={{
                 flex: 1,
                 padding: "9px 0",
@@ -1022,8 +1188,8 @@ function LoginScreen({ onSignIn, onSignUp, onGoogleSignIn, onPasswordReset, load
 
         <label style={labelStyle}>EMAIL</label>
         <input
-          autoFocus
           type="email"
+          autoComplete="email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && submit()}
@@ -1033,6 +1199,7 @@ function LoginScreen({ onSignIn, onSignUp, onGoogleSignIn, onPasswordReset, load
         <label style={labelStyle}>PASSWORD</label>
         <input
           type="password"
+          autoComplete={mode === "signup" ? "new-password" : "current-password"}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && submit()}
@@ -1040,36 +1207,23 @@ function LoginScreen({ onSignIn, onSignUp, onGoogleSignIn, onPasswordReset, load
           style={inputStyle}
         />
 
+        {mode === "signup" && <AgeFields birth={birth} setBirth={setBirth} accepted={accepted} setAccepted={setAccepted} />}
+
         {mode === "signin" && (
           <button
             onClick={() => onPasswordReset(email)}
             disabled={loading}
-            style={{
-              display: "block",
-              marginTop: -10,
-              marginBottom: 16,
-              background: "none",
-              border: "none",
-              padding: 0,
-              color: "#8fab9a",
-              fontSize: 12.5,
-              textDecoration: "underline",
-              cursor: "pointer",
-            }}
+            style={{ display: "block", marginTop: -10, marginBottom: 16, background: "none", border: "none", padding: 0, color: "#8fab9a", fontSize: 12.5, textDecoration: "underline", cursor: "pointer" }}
           >
             Password dimenticata?
           </button>
         )}
 
         {info && (
-          <div style={{ color: "#8fd6a8", background: "#132a1c", border: "1px solid #2c5c3c", borderRadius: 8, padding: "8px 10px", fontSize: 12.5, marginBottom: 14 }}>
-            {info}
-          </div>
+          <div style={{ color: "#8fd6a8", background: "#132a1c", border: "1px solid #2c5c3c", borderRadius: 8, padding: "8px 10px", fontSize: 12.5, marginBottom: 14 }}>{info}</div>
         )}
-        {error && (
-          <div style={{ color: "#e8867a", background: "#2e1712", border: "1px solid #5c2e26", borderRadius: 8, padding: "8px 10px", fontSize: 12.5, marginBottom: 14 }}>
-            {error}
-          </div>
+        {shownError && (
+          <div style={{ color: "#e8867a", background: "#2e1712", border: "1px solid #5c2e26", borderRadius: 8, padding: "8px 10px", fontSize: 12.5, marginBottom: 14 }}>{shownError}</div>
         )}
 
         <button
@@ -1090,39 +1244,94 @@ function LoginScreen({ onSignIn, onSignUp, onGoogleSignIn, onPasswordReset, load
           {loading ? "Un attimo…" : mode === "signin" ? "Entra" : "Crea account"}
         </button>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "18px 0" }}>
-          <div style={{ flex: 1, height: 1, background: "#2c4a37" }} />
-          <span style={{ color: "#6d8a78", fontSize: 11 }}>oppure</span>
-          <div style={{ flex: 1, height: 1, background: "#2c4a37" }} />
-        </div>
+        {!isNative && (
+          <>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "18px 0" }}>
+              <div style={{ flex: 1, height: 1, background: "#2c4a37" }} />
+              <span style={{ color: "#6d8a78", fontSize: 11 }}>oppure</span>
+              <div style={{ flex: 1, height: 1, background: "#2c4a37" }} />
+            </div>
+            <button
+              disabled={loading}
+              onClick={google}
+              style={{ width: "100%", padding: "12px 0", borderRadius: 10, border: "1px solid #3a5c46", background: "#f5f3ee", color: "#152e21", fontWeight: 700, fontSize: 14, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}
+            >
+              <span style={{ fontSize: 16 }}>G</span> {mode === "signup" ? "Registrati con Google" : "Accedi con Google"}
+            </button>
+          </>
+        )}
 
-        <button
-          disabled={loading}
-          onClick={onGoogleSignIn}
-          style={{
-            width: "100%",
-            padding: "12px 0",
-            borderRadius: 10,
-            border: "1px solid #3a5c46",
-            background: "#f5f3ee",
-            color: "#152e21",
-            fontWeight: 700,
-            fontSize: 14,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 8,
-          }}
-        >
-          <span style={{ fontSize: 16 }}>G</span> Accedi con Google
-        </button>
+        <div style={{ marginTop: 18, textAlign: "center", fontSize: 11.5, color: "#6d8a78" }}>
+          <a href="#/privacy" style={{ color: "#8fab9a" }}>Privacy</a> · <a href="#/cookie" style={{ color: "#8fab9a" }}>Cookie</a> · <a href="#/termini" style={{ color: "#8fab9a" }}>Termini</a>
+        </div>
       </div>
     </div>
   );
 }
 
-/* ================= TEAMS ================= */
-function TeamsScreen({ data, persist, coachName, onLogout, onOpenTeam, onStartMatch, onResumeMatch, onOpenHistory, billing, onOpenPlans }) {
+/* Schermata mostrata se l'account non ha ancora confermato la maggiore età
+   (accesso con Google dalla scheda "Accedi" e account creati prima di questa versione). */
+function AgeGateScreen({ onConfirm, onReject }) {
+  const [birth, setBirth] = useState("");
+  const [accepted, setAccepted] = useState(false);
+  const [err, setErr] = useState("");
+  const [minor, setMinor] = useState(false);
+
+  const go = () => {
+    const age = ageFromDate(birth);
+    if (age === null) return setErr("Inserisci la tua data di nascita.");
+    if (age < MIN_AGE) {
+      setMinor(true);
+      return onReject();
+    }
+    if (!accepted) return setErr("Per continuare devi accettare i Termini e la Privacy Policy.");
+    onConfirm();
+  };
+
+  return (
+    <div style={{ minHeight: "100dvh", display: "flex", alignItems: "center", justifyContent: "center", background: "#0f2318", fontFamily: "'Inter', sans-serif", padding: 20 }}>
+      <div style={{ background: "#152e21", border: "1px solid #2c4a37", borderRadius: 16, padding: "30px 26px", width: 400, maxWidth: "100%" }}>
+        <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 26, color: "#f5f3ee", marginBottom: 6 }}>
+          UN ULTIMO <span style={{ color: "#e8a33d" }}>PASSAGGIO</span>
+        </div>
+        {minor ? (
+          <div style={{ color: "#e8867a", fontSize: 14, lineHeight: 1.6 }}>
+            Coach Stats è riservato a chi ha almeno {MIN_AGE} anni. L'account non è stato attivato.
+          </div>
+        ) : (
+          <>
+            <div style={{ color: "#9db8a8", fontSize: 13.5, lineHeight: 1.6, marginBottom: 18 }}>Prima di continuare, confermaci la tua età e accetta i Termini.</div>
+            <AgeFields birth={birth} setBirth={setBirth} accepted={accepted} setAccepted={setAccepted} />
+            {err && <div style={{ color: "#e8867a", background: "#2e1712", border: "1px solid #5c2e26", borderRadius: 8, padding: "8px 10px", fontSize: 12.5, marginBottom: 14 }}>{err}</div>}
+            <button onClick={go} style={{ width: "100%", padding: "13px 0", borderRadius: 10, border: "none", background: "#e8a33d", color: "#152e21", fontWeight: 700, fontSize: 15 }}>
+              Continua
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ================= HOME ALLENATORE / SQUADRE ================= */
+function matchResult(h) {
+  const a = h.ourScore ?? 0;
+  const b = h.opponentGoals ?? 0;
+  return a > b ? "V" : a < b ? "S" : "P";
+}
+const RESULT_COLOR = { V: "#3fae68", P: "#e8a33d", S: "#c1443b" };
+
+function StatCard({ label, value, hint }) {
+  return (
+    <div style={{ background: "#152e21", border: "1px solid #2c4a37", borderRadius: 12, padding: "14px 16px" }}>
+      <div style={{ color: "#8fab9a", fontSize: 11.5, fontWeight: 600, letterSpacing: 0.6, textTransform: "uppercase" }}>{label}</div>
+      <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 30, color: "#e8a33d", lineHeight: 1.15, marginTop: 4 }}>{value}</div>
+      {hint && <div style={{ color: "#6d8a78", fontSize: 12 }}>{hint}</div>}
+    </div>
+  );
+}
+
+export function TeamsScreen({ data, persist, coachName, onLogout, onOpenTeam, onStartMatch, onResumeMatch, onOpenHistory, billing, onOpenPlans }) {
   const [showNew, setShowNew] = useState(false);
   const [name, setName] = useState("");
   const [league, setLeague] = useState("");
@@ -1131,197 +1340,147 @@ function TeamsScreen({ data, persist, coachName, onLogout, onOpenTeam, onStartMa
   const teamLimit = TEAM_LIMIT[billing.plan] ?? 1;
   const atTeamLimit = data.teams.length >= teamLimit;
 
+  const hasOngoing = (t) => {
+    const m = data.matches[t.id];
+    return !!(m && !m.matchEnded && m.periodStatus && Object.values(m.periodStatus).some((s) => s !== "pending"));
+  };
+  const history = (id) => data.matchHistory?.[id] || [];
+
+  const totalPlayers = data.teams.reduce((n, t) => n + (data.rosters[t.id] || []).length, 0);
+  const totalMatches = data.teams.reduce((n, t) => n + history(t.id).length, 0);
+  const ongoing = data.teams.filter(hasOngoing);
+  const recent = data.teams
+    .flatMap((t) => history(t.id).map((h) => ({ ...h, teamName: t.name, sport: t.sport })))
+    .sort((a, b) => String(b.endTime || b.date || "").localeCompare(String(a.endTime || a.date || "")))
+    .slice(0, 5);
+  const shortName = (coachName || "").split("@")[0];
+  const limitText = () => `Il piano ${PLAN_LABELS[billing.plan]} permette al massimo ${teamLimit} squadr${teamLimit === 1 ? "a" : "e"}. Passa a un piano superiore per aggiungerne altre.`;
+
   const addTeam = () => {
     if (!name.trim()) return;
-    if (atTeamLimit) {
-      setLimitMsg(`Il piano ${PLAN_LABELS[billing.plan]} permette al massimo ${teamLimit} squadr${teamLimit === 1 ? "a" : "e"}. Passa a un piano superiore per aggiungerne altre.`);
-      return;
-    }
+    if (atTeamLimit) return setLimitMsg(limitText());
     const team = { id: "t_" + Math.random().toString(36).slice(2, 10), name: name.trim(), league: league.trim(), sport };
-    const next = {
-      ...data,
-      teams: [...data.teams, team],
-      rosters: { ...data.rosters, [team.id]: [] },
-    };
-    persist(next);
+    persist({ ...data, teams: [...data.teams, team], rosters: { ...data.rosters, [team.id]: [] } });
     setName("");
     setLeague("");
     setSport("soccer");
     setShowNew(false);
-    onOpenTeam(team.id); // jump straight into roster editing for the new team
+    onOpenTeam(team.id);
   };
 
-  const removeTeam = (id) => {
-    const teams = data.teams.filter((t) => t.id !== id);
+  const removeTeam = (t) => {
+    if (!window.confirm(`Eliminare "${t.name}" con rosa, partite e storico? L'operazione non si può annullare.`)) return;
+    const teams = data.teams.filter((x) => x.id !== t.id);
     const rosters = { ...data.rosters };
-    delete rosters[id];
+    delete rosters[t.id];
     const matches = { ...data.matches };
-    delete matches[id];
+    delete matches[t.id];
     const matchHistory = { ...(data.matchHistory || {}) };
-    delete matchHistory[id];
+    delete matchHistory[t.id];
     persist({ ...data, teams, rosters, matches, matchHistory });
   };
 
+  const btn = (bg, color, border) => ({ background: bg, color, border: border || "none", borderRadius: 8, padding: "9px 14px", fontWeight: 700, fontSize: 13 });
+
   return (
-    <div className="cs-container" style={{ maxWidth: 760, margin: "0 auto", padding: "28px 20px 60px" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 }}>
-        <div>
-          <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 30, color: "#f5f3ee", letterSpacing: 0.5 }}>
-            LE MIE <span style={{ color: "#e8a33d" }}>SQUADRE</span>
-          </div>
-          <div style={{ color: "#8fab9a", fontSize: 13 }}>Allenatore: {coachName}</div>
+    <div className="cs-container cs-home" style={{ maxWidth: 1040, margin: "0 auto", padding: "22px 20px 60px" }}>
+      {/* barra superiore */}
+      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 22 }}>
+        <img src="/favicon.png" alt="" width="36" height="36" style={{ borderRadius: 9 }} />
+        <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 22, color: "#f5f3ee", letterSpacing: 0.5, marginRight: "auto" }}>
+          COACH<span style={{ color: "#e8a33d" }}>STATS</span>
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <button
-            onClick={onOpenPlans}
-            style={{
-              background: billing.plan === "base" ? "#e8a33d" : "transparent",
-              border: billing.plan === "base" ? "none" : "1px solid #3a5c46",
-              color: billing.plan === "base" ? "#152e21" : "#cfe0d4",
-              padding: "8px 14px",
-              borderRadius: 8,
-              fontSize: 13,
-              fontWeight: 700,
-            }}
-          >
-            {billing.plan === "base" ? "⭐ Passa a Pro" : `Piano ${PLAN_LABELS[billing.plan]}`}
-          </button>
-          <button
-            onClick={onLogout}
-            style={{
-              background: "transparent",
-              border: "1px solid #3a5c46",
-              color: "#cfe0d4",
-              padding: "8px 14px",
-              borderRadius: 8,
-              fontSize: 13,
-            }}
-          >
-            Esci
-          </button>
-        </div>
+        <button onClick={onOpenPlans} style={billing.plan === "base" ? btn("#e8a33d", "#152e21") : btn("transparent", "#cfe0d4", "1px solid #3a5c46")}>
+          {billing.plan === "base" ? "⭐ Passa a Pro" : `Piano ${PLAN_LABELS[billing.plan]}`}
+        </button>
+        <button onClick={onLogout} style={btn("transparent", "#cfe0d4", "1px solid #3a5c46")}>
+          Esci
+        </button>
       </div>
 
-      <div style={{ display: "grid", gap: 12, marginTop: 24 }}>
-        {data.teams.length === 0 && !showNew && (
-          <div style={{ color: "#6d8a78", fontSize: 14, padding: "30px 0", textAlign: "center" }}>
-            Nessuna squadra ancora. Creane una per iniziare a tracciare le statistiche.
+      {/* saluto */}
+      <div style={{ marginBottom: 18 }}>
+        <div style={{ fontFamily: "'Anton', sans-serif", fontSize: "clamp(26px, 5vw, 36px)", color: "#f5f3ee", lineHeight: 1.1 }}>
+          CIAO, <span style={{ color: "#e8a33d" }}>{shortName.toUpperCase() || "MISTER"}</span>
+        </div>
+        <div style={{ color: "#8fab9a", fontSize: 13.5, marginTop: 4 }}>{coachName}</div>
+      </div>
+
+      {/* numeri */}
+      <div className="cs-stats" style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(3, minmax(0, 1fr))", marginBottom: 20 }}>
+        <StatCard label="Squadre" value={teamLimit === Infinity ? data.teams.length : `${data.teams.length}/${teamLimit}`} hint={`Piano ${PLAN_LABELS[billing.plan]}`} />
+        <StatCard label="Giocatori" value={totalPlayers} />
+        <StatCard label="Partite" value={totalMatches} hint={billing.plan === "base" ? "Storico con piano Pro" : "nello storico"} />
+      </div>
+
+      {/* partite in corso */}
+      {ongoing.map((t) => (
+        <div key={t.id} style={{ background: "#1c2e1e", border: "1px solid #3fae68", borderRadius: 12, padding: "14px 16px", marginBottom: 12, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+          <div>
+            <div style={{ color: "#3fae68", fontSize: 11.5, fontWeight: 700, letterSpacing: 0.6 }}>PARTITA IN CORSO</div>
+            <div style={{ color: "#f5f3ee", fontWeight: 700, fontSize: 16 }}>
+              {t.name}
+              {data.matches[t.id]?.opponent ? ` vs ${data.matches[t.id].opponent}` : ""}
+            </div>
           </div>
-        )}
+          <button onClick={() => onResumeMatch(t.id)} style={btn("#3fae68", "#0f2318")}>
+            ▶ Riprendi
+          </button>
+        </div>
+      ))}
+
+      <div style={{ color: "#cfe0d4", fontWeight: 700, fontSize: 14, margin: "22px 0 10px" }}>Le mie squadre</div>
+
+      {data.teams.length === 0 && !showNew && (
+        <div style={{ background: "#152e21", border: "1px dashed #3a5c46", borderRadius: 12, padding: "26px 20px", textAlign: "center", marginBottom: 12 }}>
+          <div style={{ color: "#f5f3ee", fontWeight: 700, marginBottom: 6 }}>Inizia da qui</div>
+          <div style={{ color: "#8fab9a", fontSize: 13.5, lineHeight: 1.6 }}>1. Crea una squadra · 2. Aggiungi i giocatori · 3. Avvia la partita e traccia le statistiche.</div>
+        </div>
+      )}
+
+      <div className="cs-team-grid" style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 440px), 1fr))" }}>
         {data.teams.map((t) => {
-          const rosterCount = (data.rosters[t.id] || []).length;
-          const match = data.matches[t.id];
-          const hasOngoingMatch = match && !match.matchEnded && match.periodStatus && Object.values(match.periodStatus).some((s) => s !== "pending");
+          const roster = (data.rosters[t.id] || []).length;
+          const hist = history(t.id);
+          const last = hist[hist.length - 1];
+          const live = hasOngoing(t);
           return (
-            <div
-              key={t.id}
-              style={{
-                background: "#152e21",
-                border: "1px solid #2c4a37",
-                borderRadius: 12,
-                padding: "16px 18px",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                flexWrap: "wrap",
-                gap: 10,
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-                <div style={{ fontSize: 26 }}>{SPORTS[t.sport].icon}</div>
-                <div>
-                  <div style={{ color: "#f5f3ee", fontWeight: 700, fontSize: 16 }}>{t.name}</div>
+            <div key={t.id} style={{ background: "#152e21", border: "1px solid #2c4a37", borderRadius: 14, padding: 16 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                <div style={{ width: 46, height: 46, borderRadius: 12, background: "#0f2318", border: "1px solid #2c4a37", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 24, flexShrink: 0 }}>{SPORTS[t.sport].icon}</div>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ color: "#f5f3ee", fontWeight: 700, fontSize: 17, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.name}</div>
                   <div style={{ color: "#8fab9a", fontSize: 12.5 }}>
-                    {t.league || "Campionato non specificato"} · {rosterCount} giocatori
+                    {t.league || SPORTS[t.sport].label} · {roster} giocatori · {hist.length} partite
                   </div>
                 </div>
+                {last && (
+                  <div title="Ultima partita" style={{ textAlign: "center", flexShrink: 0 }}>
+                    <div style={{ width: 30, height: 30, borderRadius: 8, background: RESULT_COLOR[matchResult(last)], color: "#0f2318", fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center" }}>{matchResult(last)}</div>
+                    <div style={{ color: "#6d8a78", fontSize: 10.5, marginTop: 2 }}>
+                      {last.ourScore}-{last.opponentGoals ?? 0}
+                    </div>
+                  </div>
+                )}
               </div>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <button
-                  onClick={() => (hasOngoingMatch ? onResumeMatch(t.id) : onStartMatch(t.id))}
-                  disabled={rosterCount === 0}
-                  style={{
-                    background: rosterCount === 0 ? "#2c4a37" : "#3fae68",
-                    color: "#0f2318",
-                    border: "none",
-                    borderRadius: 8,
-                    padding: "9px 16px",
-                    fontWeight: 700,
-                    fontSize: 13,
-                  }}
-                >
-                  {hasOngoingMatch ? "▶ Riprendi Partita" : "▶ Inizia Partita"}
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 14 }}>
+                <button onClick={() => (live ? onResumeMatch(t.id) : onStartMatch(t.id))} disabled={roster === 0} style={{ ...btn(roster === 0 ? "#2c4a37" : "#3fae68", "#0f2318"), flex: "1 1 140px" }}>
+                  {live ? "▶ Riprendi" : "▶ Inizia partita"}
                 </button>
-                <button
-                  onClick={() => onOpenHistory(t.id)}
-                  style={{
-                    background: "transparent",
-                    color: "#cfe0d4",
-                    border: "1px solid #3a5c46",
-                    borderRadius: 8,
-                    padding: "9px 16px",
-                    fontWeight: 700,
-                    fontSize: 13,
-                  }}
-                >
-                  Storico
-                </button>
-                <button
-                  onClick={() => onOpenTeam(t.id)}
-                  style={{
-                    background: "#e8a33d",
-                    color: "#152e21",
-                    border: "none",
-                    borderRadius: 8,
-                    padding: "9px 16px",
-                    fontWeight: 700,
-                    fontSize: 13,
-                  }}
-                >
-                  Rosa
-                </button>
-                <button
-                  onClick={() => removeTeam(t.id)}
-                  title="Elimina squadra"
-                  style={{
-                    background: "transparent",
-                    color: "#c1443b",
-                    border: "1px solid #4a2c2c",
-                    borderRadius: 8,
-                    padding: "9px 12px",
-                    fontSize: 13,
-                  }}
-                >
-                  Elimina
-                </button>
+                <button onClick={() => onOpenTeam(t.id)} style={btn("#e8a33d", "#152e21")}>Rosa</button>
+                <button onClick={() => onOpenHistory(t.id)} style={btn("transparent", "#cfe0d4", "1px solid #3a5c46")}>Storico</button>
+                <button onClick={() => removeTeam(t)} title="Elimina squadra" aria-label={`Elimina ${t.name}`} style={btn("transparent", "#c1443b", "1px solid #4a2c2c")}>🗑</button>
               </div>
+              {roster === 0 && <div style={{ color: "#8fab9a", fontSize: 12, marginTop: 8 }}>Aggiungi almeno un giocatore dalla Rosa per iniziare una partita.</div>}
             </div>
           );
         })}
       </div>
 
       {limitMsg && (
-        <div
-          style={{
-            marginTop: 16,
-            background: "#2a1e12",
-            border: "1px solid #5c4426",
-            borderRadius: 10,
-            padding: "12px 14px",
-            color: "#e8c33d",
-            fontSize: 13,
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: 10,
-            flexWrap: "wrap",
-          }}
-        >
+        <div style={{ marginTop: 16, background: "#2a1e12", border: "1px solid #5c4426", borderRadius: 10, padding: "12px 14px", color: "#e8c33d", fontSize: 13, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <span>{limitMsg}</span>
-          <button
-            onClick={onOpenPlans}
-            style={{ padding: "7px 14px", borderRadius: 7, border: "none", background: "#e8a33d", color: "#152e21", fontWeight: 700, fontSize: 12.5, whiteSpace: "nowrap" }}
-          >
+          <button onClick={onOpenPlans} style={{ padding: "7px 14px", borderRadius: 7, border: "none", background: "#e8a33d", color: "#152e21", fontWeight: 700, fontSize: 12.5, whiteSpace: "nowrap" }}>
             Vedi piani
           </button>
         </div>
@@ -1330,46 +1489,23 @@ function TeamsScreen({ data, persist, coachName, onLogout, onOpenTeam, onStartMa
       {!showNew ? (
         <button
           onClick={() => {
-            if (atTeamLimit) {
-              setLimitMsg(`Il piano ${PLAN_LABELS[billing.plan]} permette al massimo ${teamLimit} squadr${teamLimit === 1 ? "a" : "e"}. Passa a un piano superiore per aggiungerne altre.`);
-            } else {
+            if (atTeamLimit) setLimitMsg(limitText());
+            else {
               setLimitMsg("");
               setShowNew(true);
             }
           }}
-          style={{
-            marginTop: 20,
-            width: "100%",
-            padding: "14px 0",
-            borderRadius: 10,
-            border: "1px dashed #3a5c46",
-            background: "transparent",
-            color: "#cfe0d4",
-            fontSize: 14,
-            fontWeight: 600,
-          }}
+          style={{ marginTop: 14, width: "100%", padding: "14px 0", borderRadius: 12, border: "1px dashed #3a5c46", background: "transparent", color: "#cfe0d4", fontSize: 14, fontWeight: 600 }}
         >
           + Nuova squadra {teamLimit !== Infinity ? `(${data.teams.length}/${teamLimit})` : ""}
         </button>
       ) : (
-        <div style={{ marginTop: 20, background: "#152e21", border: "1px solid #2c4a37", borderRadius: 12, padding: 18 }}>
+        <div style={{ marginTop: 14, background: "#152e21", border: "1px solid #2c4a37", borderRadius: 12, padding: 18, maxWidth: 560 }}>
           <div style={{ color: "#f5f3ee", fontWeight: 700, marginBottom: 14 }}>Crea nuova squadra</div>
           <FieldLabel>Sport</FieldLabel>
           <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
             {Object.entries(SPORTS).map(([key, s]) => (
-              <button
-                key={key}
-                onClick={() => setSport(key)}
-                style={{
-                  flex: 1,
-                  padding: "10px 0",
-                  borderRadius: 8,
-                  border: sport === key ? "1px solid #e8a33d" : "1px solid #3a5c46",
-                  background: sport === key ? "#2a3d24" : "transparent",
-                  color: "#f5f3ee",
-                  fontSize: 13,
-                }}
-              >
+              <button key={key} onClick={() => setSport(key)} style={{ flex: 1, padding: "10px 0", borderRadius: 8, border: sport === key ? "1px solid #e8a33d" : "1px solid #3a5c46", background: sport === key ? "#2a3d24" : "transparent", color: "#f5f3ee", fontSize: 13 }}>
                 {s.icon} {s.label}
               </button>
             ))}
@@ -1379,21 +1515,41 @@ function TeamsScreen({ data, persist, coachName, onLogout, onOpenTeam, onStartMa
           <FieldLabel>Campionato</FieldLabel>
           <Input value={league} onChange={setLeague} placeholder="es. Serie D Girone B" />
           <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
-            <button
-              onClick={addTeam}
-              style={{ flex: 1, padding: "11px 0", borderRadius: 8, border: "none", background: "#e8a33d", color: "#152e21", fontWeight: 700 }}
-            >
-              Crea squadra
-            </button>
-            <button
-              onClick={() => setShowNew(false)}
-              style={{ padding: "11px 16px", borderRadius: 8, border: "1px solid #3a5c46", background: "transparent", color: "#cfe0d4" }}
-            >
-              Annulla
-            </button>
+            <button onClick={addTeam} style={{ flex: 1, padding: "11px 0", borderRadius: 8, border: "none", background: "#e8a33d", color: "#152e21", fontWeight: 700 }}>Crea squadra</button>
+            <button onClick={() => setShowNew(false)} style={{ padding: "11px 16px", borderRadius: 8, border: "1px solid #3a5c46", background: "transparent", color: "#cfe0d4" }}>Annulla</button>
           </div>
         </div>
       )}
+
+      {/* ultime partite */}
+      {recent.length > 0 && (
+        <>
+          <div style={{ color: "#cfe0d4", fontWeight: 700, fontSize: 14, margin: "30px 0 10px" }}>Ultime partite</div>
+          <div style={{ display: "grid", gap: 8 }}>
+            {recent.map((h) => (
+              <div key={h.id} style={{ background: "#152e21", border: "1px solid #2c4a37", borderLeft: `4px solid ${RESULT_COLOR[matchResult(h)]}`, borderRadius: 10, padding: "10px 14px", display: "flex", alignItems: "center", gap: 12 }}>
+                <span style={{ fontSize: 18 }}>{SPORTS[h.sport].icon}</span>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ color: "#f5f3ee", fontWeight: 600, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {h.teamName} vs {h.opponent || "—"}
+                  </div>
+                  <div style={{ color: "#6d8a78", fontSize: 12 }}>{h.date || ""}</div>
+                </div>
+                <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 20, color: "#f5f3ee" }}>
+                  {h.ourScore} – {h.opponentGoals ?? 0}
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      <div style={{ marginTop: 40, paddingTop: 16, borderTop: "1px solid #2c4a37", color: "#6d8a78", fontSize: 12, display: "flex", gap: 14, flexWrap: "wrap" }}>
+        <a href="#/privacy" style={{ color: "#8fab9a" }}>Privacy</a>
+        <a href="#/cookie" style={{ color: "#8fab9a" }}>Cookie</a>
+        <a href="#/termini" style={{ color: "#8fab9a" }}>Termini</a>
+        <span style={{ marginLeft: "auto" }}>v{pkg.version}</span>
+      </div>
     </div>
   );
 }
