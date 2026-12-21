@@ -21,6 +21,7 @@ import Landing from "./Landing.jsx";
 import { IntroOverlay, BrandLogo } from "./Intro.jsx";
 import { LegalPage, CookieBanner, LegalFooter, LEGAL_ROUTES } from "./Legal.jsx";
 import { LEGAL } from "./legalConfig";
+import { apiBases, postJson } from "./api";
 import pkg from "../package.json";
 
 const IS_NATIVE = Capacitor.isNativePlatform(); // true solo dentro l'APK: lì non esiste la home del sito
@@ -40,28 +41,13 @@ const ADMIN_EMAILS = ["nico.webdevelop@gmail.com"];
 // dominio (deploy unico su Vercel) puoi lasciarlo vuoto: "/api/..." basta da solo.
 // Se invece l'app resta su Firebase Hosting e le API sono su un dominio Vercel
 // separato, imposta VITE_API_BASE_URL (vedi .env.example) con quel dominio.
-// Se il secret VITE_API_BASE_URL manca nella build (succede con GitHub Actions) vale il dominio Vercel delle API.
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "https://coach-stats-2026.vercel.app").replace(/\/+$/, "");
-
 // Chiama un endpoint /api/* passando automaticamente il token Firebase dell'utente
 // loggato (equivalente di quello che faceva prima httpsCallable in automatico).
 async function callApi(path, body) {
   const user = auth.currentUser;
   if (!user) throw new Error("Devi essere autenticato.");
   const idToken = await user.getIdToken();
-  const res = await fetch(`${API_BASE_URL}/api/${path}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
-    body: JSON.stringify(body || {}),
-  });
-  const type = res.headers.get("content-type") || "";
-  if (!type.includes("application/json")) {
-    // tipico di un indirizzo API sbagliato: il sito risponde con la sua pagina HTML invece che con JSON
-    throw new Error("Il server non risponde correttamente. Riprova tra poco; se continua, controlla l'indirizzo delle API (VITE_API_BASE_URL).");
-  }
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(json.error || "Errore di rete.");
-  return json;
+  return postJson(apiBases(import.meta.env.VITE_API_BASE_URL), path, body, idToken);
 }
 
 const callCreateCheckoutSession = (data) => callApi("create-checkout-session", data);

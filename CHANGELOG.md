@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.1 — 2026-12-21
+- APK che si aggiorna sopra se stesso: numero di versione che cresce a ogni commit (prima dipendeva dal `package.json` e poteva restare uguale) e controllo della firma nel build, che fallisce se non è quella attesa (SHA-1 47:D5:31:76:...:7F:70).
+- API: l'indirizzo viene sistemato se scritto male (manca `https://`, slash o `/api` finali) e, se non risponde con JSON, si riprova col dominio di riserva; gli errori dicono quale server è stato contattato.
+- Nuovo `api/ping.js`: aprendo `https://coach-stats-2026.vercel.app/api/ping` nel browser si vede se le API sono raggiungibili e quali variabili (Stripe, Firebase) sono impostate, senza mostrare segreti.
+
+
 ## 4.0 — 2026-12-21
 ### Aggiornamenti dell'app installata
 - L'APK carica l'app dal sito (`server.url` in `capacitor.config.json`): ogni deploy del sito aggiorna subito anche l'app già installata, senza reinstallare. L'APK va reinstallato solo se cambia la parte nativa.
