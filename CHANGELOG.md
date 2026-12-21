@@ -1,5 +1,27 @@
 # Changelog
 
+## 4.0 — 2026-12-21
+### Aggiornamenti dell'app installata
+- L'APK carica l'app dal sito (`server.url` in `capacitor.config.json`): ogni deploy del sito aggiorna subito anche l'app già installata, senza reinstallare. L'APK va reinstallato solo se cambia la parte nativa.
+- Rimosso l'avviso "nuova versione" (non serve più).
+
+### Account e registrazione
+- Registrazione con nome, cognome e sport (facoltativo). Il saluto "Ciao, Nome" usa il nome salvato; con Google usa il nome dell'account Google (fallback "Mister"). Account senza nome: viene chiesto una volta.
+- Nuova scheda Account: dati personali modificabili, abbonamento con giorni rimanenti, gestione abbonamento, esci ed elimina account (con conferma). Tolto il link "Elimina account" in fondo alla home.
+
+### Pagamenti e codici prepagati
+- Stripe: i ritorni dopo il pagamento non vanno più su localhost (dominio di riserva `https://coachstats-2026.web.app`); date di rinnovo lette anche dalle API Stripe recenti; Price ID di riserva uguali a quelli dell'app; niente secondo abbonamento se ce n'è già uno; messaggio al ritorno dal pagamento.
+- Le chiamate alle API usano un dominio di riserva se `VITE_API_BASE_URL` manca e mostrano un errore chiaro se la risposta non è valida (prima fallivano in silenzio).
+- Codici prepagati: ora in una schermata Admin separata, raggiungibile solo dalla scheda Account e solo per l'email admin con indirizzo verificato; il server rifiuta chiunque altro.
+- Accesso Google da APK: l'errore reale viene mostrato a schermo (utile per capire cosa manca).
+
+### Animazione, logo e sito
+- Animazione rifinita: griglia tecnica quasi invisibile, tacche lungo la traiettoria, anticipazione a mezz'aria, spessore di linea uniforme.
+- Logo selezionabile in `src/brand.js` (cronometro con barre, barre, originale). Default: cronometro con barre.
+- Home del sito semplificata: niente emoji, niente card identiche, più respiro. Meno emoji e icone anche nella home dell'app.
+- Anteprima del link: meta tag Open Graph e Twitter, immagine `public/og-image.png` (1200x630). Logo originale ridotto in `public/logo.png`.
+
+
 ## 3.2 — 2026-12-20
 - Fix build APK: la schermata di caricamento scura è generata con Python (su GitHub `convert` di ImageMagick non c'è).
 

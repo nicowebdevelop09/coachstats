@@ -19,7 +19,7 @@ module.exports = withHandler(async ({ user }) => {
     throw err;
   }
 
-  const appUrl = process.env.APP_URL || "http://localhost:5173";
+  const appUrl = require("./_lib/plans").appUrl();
   const portal = await stripe.billingPortal.sessions.create({
     customer: customerId,
     return_url: `${appUrl}/`,

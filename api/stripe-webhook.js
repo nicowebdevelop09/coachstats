@@ -12,7 +12,18 @@ async function readRawBody(req) {
   return Buffer.concat(chunks);
 }
 
-async function applySubscription(subscription) {
+// current_period_end: nelle versioni recenti dell'API Stripe non è più sulla subscription ma sugli item.
+// Se manca, si rilegge la subscription con la versione dell'API della libreria.
+async function periodEndMs(stripe, subscription) {
+  let end = subscription.current_period_end ?? subscription.items?.data?.[0]?.current_period_end;
+  if (!end) {
+    const fresh = await stripe.subscriptions.retrieve(subscription.id);
+    end = fresh.current_period_end ?? fresh.items?.data?.[0]?.current_period_end;
+  }
+  return end ? end * 1000 : Date.now() + 31 * 24 * 60 * 60 * 1000;
+}
+
+async function applySubscription(stripe, subscription) {
   const db = getDb();
   const admin = getAdmin();
   const uid = subscription.metadata?.uid;
@@ -39,7 +50,7 @@ async function applySubscription(subscription) {
           billingCycle: isActive && info ? info.cycle : null,
           subscriptionStatus: status,
           stripeSubscriptionId: subscription.id,
-          currentPeriodEnd: admin.firestore.Timestamp.fromMillis(subscription.current_period_end * 1000),
+          currentPeriodEnd: admin.firestore.Timestamp.fromMillis(await periodEndMs(stripe, subscription)),
         },
       },
       { merge: true }
@@ -74,13 +85,13 @@ async function handler(req, res) {
         const session = event.data.object;
         if (session.mode === "subscription" && session.subscription) {
           const subscription = await stripe.subscriptions.retrieve(session.subscription);
-          await applySubscription(subscription);
+          await applySubscription(stripe, subscription);
         }
         break;
       }
       case "customer.subscription.updated":
       case "customer.subscription.created": {
-        await applySubscription(event.data.object);
+        await applySubscription(stripe, event.data.object);
         break;
       }
       case "customer.subscription.deleted": {

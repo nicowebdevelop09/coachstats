@@ -4,7 +4,7 @@ import { openCookieNotice } from "./Legal";
 import { BrandLogo } from "./Intro";
 
 const C = {
-  bg: "#0f2318",
+  bg: "#090D16",
   bg2: "#122820",
   card: "#152e21",
   line: "#2c4a37",
@@ -27,12 +27,12 @@ const PLANS = [
 ];
 
 const FEATURES = [
-  { icon: "⏱", title: "Partita in tempo reale", text: "Cronometro per tempo o quarto, punteggio e minuti giocati di ogni giocatore, aggiornati mentre si gioca." },
-  { icon: "🎯", title: "Tiri sul campo", text: "Tocca il campo per registrare dove nasce ogni tiro: in porta, fuori, gol; oppure canestri da 2, da 3 e tiri liberi." },
-  { icon: "🔁", title: "Cambi e cartellini", text: "Sostituzioni rapide tra campo e panchina, ammonizioni, espulsioni e falli, tutto nel registro eventi." },
-  { icon: "↩️", title: "Errori? Annulla", text: "Hai toccato il pulsante sbagliato? Annulla e ripeti l'ultimo evento senza perdere il filo della partita." },
-  { icon: "📋", title: "Squadre e rose", text: "Crea le tue squadre di calcio o basket, aggiungi i giocatori con numero e ruolo e scegli titolari, panchina e assenti." },
-  { icon: "📊", title: "Storico ed Excel", text: "Ogni partita finita resta nello storico. Esporta il report in Excel per condividerlo con lo staff." },
+  ["Partita in tempo reale", "Cronometro per tempo o quarto, punteggio e minuti giocati di ogni giocatore, aggiornati mentre si gioca."],
+  ["Tiri sul campo", "Tocchi il campo per segnare dove nasce ogni tiro. Nel basket canestri da 2, da 3 e tiri liberi."],
+  ["Cambi e cartellini", "Sostituzioni tra campo e panchina, ammonizioni ed espulsioni, tutto nel registro eventi."],
+  ["Annulla e ripeti", "Hai toccato il pulsante sbagliato? Annulli l'ultimo evento senza perdere il filo."],
+  ["Squadre e rose", "Calcio o basket, giocatori con numero e ruolo, titolari, panchina e assenti."],
+  ["Storico ed Excel", "Ogni partita finita resta nello storico. Esporti il report in Excel per lo staff."],
 ];
 
 const FAQ = [
@@ -89,8 +89,8 @@ const mBtn = (bg, color = "#0f2318") => ({ background: bg, color, borderRadius: 
 
 function MockTeams() {
   const teams = [
-    { icon: "⚽", name: "ASD Rovereto", meta: "Serie D · 18 giocatori" },
-    { icon: "🏀", name: "Basket Lomazzo U16", meta: "Under 16 · 12 giocatori" },
+    { icon: "AR", name: "ASD Rovereto", meta: "Serie D · 18 giocatori" },
+    { icon: "BL", name: "Basket Lomazzo U16", meta: "Under 16 · 12 giocatori" },
   ];
   return (
     <div style={{ padding: "26px 12px 12px", fontFamily: "'Inter', sans-serif" }}>
@@ -108,14 +108,14 @@ function MockTeams() {
       {teams.map((t) => (
         <div key={t.name} style={{ ...mCard, marginBottom: 8 }}>
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            <div style={{ fontSize: 20 }}>{t.icon}</div>
+            <div style={{ fontFamily: anton, fontSize: 13, color: C.amber, width: 26 }}>{t.icon}</div>
             <div>
               <div style={{ color: C.white, fontSize: 11.5, fontWeight: 700 }}>{t.name}</div>
               <div style={{ color: C.muted, fontSize: 9 }}>{t.meta}</div>
             </div>
           </div>
           <div style={{ display: "flex", gap: 5, marginTop: 8 }}>
-            <span style={mBtn(C.green)}>▶ Inizia partita</span>
+            <span style={mBtn(C.green)}>Inizia partita</span>
             <span style={mBtn("transparent", C.text)}>Storico</span>
             <span style={mBtn(C.amber)}>Rosa</span>
           </div>
@@ -180,7 +180,7 @@ function MockRoster() {
           <span style={{ fontSize: 8.5, fontWeight: 700, color: col[s], border: `1px solid ${col[s]}`, borderRadius: 5, padding: "2px 5px" }}>{s}</span>
         </div>
       ))}
-      <div style={{ ...mBtn(C.green), textAlign: "center", padding: "9px 0", fontSize: 11, marginTop: 8, borderRadius: 8 }}>▶ Inizia partita</div>
+      <div style={{ ...mBtn(C.green), textAlign: "center", padding: "9px 0", fontSize: 11, marginTop: 8, borderRadius: 8 }}>Inizia partita</div>
     </div>
   );
 }
@@ -202,177 +202,108 @@ function MockHistory() {
           <span style={{ fontFamily: anton, color: C.white, fontSize: 15 }}>{s}</span>
         </div>
       ))}
-      <div style={{ ...mBtn(C.amber), textAlign: "center", padding: "9px 0", fontSize: 11, marginTop: 8, borderRadius: 8 }}>⬇ Esporta in Excel</div>
+      <div style={{ ...mBtn(C.amber), textAlign: "center", padding: "9px 0", fontSize: 11, marginTop: 8, borderRadius: 8 }}>Esporta in Excel</div>
     </div>
   );
 }
 
 /* ---------- pagina ---------- */
 export default function Landing({ onLogin, onSignup, version }) {
-  const [menu, setMenu] = useState(false);
-  const links = [
-    ["funzioni", "Funzioni"],
-    ["come-funziona", "Come funziona"],
-    ["schermate", "Schermate"],
-    ["piani", "Piani"],
-    ["faq", "Domande"],
-  ];
-
-  const section = { maxWidth: 1120, margin: "0 auto", padding: "72px 20px" };
-  const h2 = { fontFamily: anton, fontWeight: 400, fontSize: "clamp(28px, 5vw, 40px)", color: C.white, margin: "0 0 10px", lineHeight: 1.1 };
-  const lead = { color: C.muted, fontSize: 16, lineHeight: 1.6, maxWidth: 620, margin: "0 0 36px" };
-  const primary = { padding: "14px 24px", borderRadius: 10, border: "none", background: C.amber, color: "#152e21", fontWeight: 700, fontSize: 15 };
-  const ghost = { padding: "13px 22px", borderRadius: 10, border: `1px solid ${C.line}`, background: "transparent", color: C.white, fontWeight: 600, fontSize: 15 };
+  const wrap = { maxWidth: 1040, margin: "0 auto", padding: "0 24px" };
+  const sec = { ...wrap, padding: "96px 24px" };
+  const h2 = { fontFamily: anton, fontWeight: 400, fontSize: "clamp(28px, 4.5vw, 38px)", color: C.white, margin: "0 0 40px", lineHeight: 1.1 };
+  const primary = { padding: "14px 26px", borderRadius: 8, border: "none", background: C.amber, color: "#152e21", fontWeight: 700, fontSize: 15 };
+  const text = { background: "none", border: "none", color: C.text, fontSize: 14, padding: "10px 6px" };
 
   return (
     <div style={{ background: C.bg, color: C.text, fontFamily: "'Inter', sans-serif", minHeight: "100dvh" }}>
       <style>{`
         html { scroll-behavior: smooth; scroll-padding-top: 70px; }
-        .lp-navlinks { display: flex; gap: 2px; }
-        .lp-navlinks a { color: ${C.text}; text-decoration: none; font-size: 14px; padding: 8px 10px; border-radius: 8px; }
-        .lp-navlinks a:hover { background: ${C.card}; }
-        .lp-burger { display: none; }
-        .lp-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
-        .lp-hero { display: grid; gap: 40px; grid-template-columns: 1.1fr .9fr; align-items: center; }
-        .lp-phones { display: grid; gap: 34px 20px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); justify-items: center; }
+        .lp-nav a { color: ${C.text}; text-decoration: none; font-size: 14px; padding: 8px 12px; }
+        .lp-nav a:hover { color: ${C.white}; }
+        .lp-hero { display: grid; gap: 56px; grid-template-columns: 1.15fr .85fr; align-items: center; }
+        .lp-rows { display: grid; grid-template-columns: 1fr 1fr; column-gap: 64px; }
+        .lp-phones { display: grid; gap: 40px 24px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); justify-items: center; }
+        .lp-plans { display: grid; gap: 0 40px; grid-template-columns: repeat(3, 1fr); }
         .lp-foot a { color: ${C.muted}; text-decoration: none; font-size: 13.5px; }
         .lp-foot a:hover { color: ${C.white}; }
+        details > summary { list-style: none; cursor: pointer; }
+        details > summary::-webkit-details-marker { display: none; }
         @media (max-width: 860px) {
-          .lp-navlinks { display: none; }
-          .lp-navlinks.open { display: flex; position: absolute; top: 100%; left: 0; right: 0; flex-direction: column; background: ${C.bg}; border-bottom: 1px solid ${C.line}; padding: 8px 12px 14px; }
-          .lp-burger { display: inline-flex; }
-          .lp-hero { grid-template-columns: 1fr; }
-          .lp-hero-phone { order: -1; }
-        }
-        @media (max-width: 520px) {
-          .lp-cta button { width: 100%; }
-          .lp-nav-btns .lp-hide-sm { display: none; }
+          .lp-nav { display: none; }
+          .lp-hero { grid-template-columns: 1fr; gap: 40px; }
+          .lp-hero-phone { order: 2; }
+          .lp-rows { grid-template-columns: 1fr; }
+          .lp-plans { grid-template-columns: 1fr; gap: 36px 0; }
         }
       `}</style>
 
-      {/* NAV */}
-      <header style={{ position: "sticky", top: 0, zIndex: 50, background: "rgba(15,35,24,.96)", borderBottom: `1px solid ${C.line}`, paddingTop: "env(safe-area-inset-top)" }}>
-        <div style={{ maxWidth: 1120, margin: "0 auto", padding: "10px 20px", display: "flex", alignItems: "center", gap: 14, position: "relative" }}>
-          <a href="#" aria-label="Coach Stats" style={{ display: "flex", alignItems: "center", textDecoration: "none", marginRight: "auto" }}>
-              <BrandLogo size={34} />
-            </a>
-          <nav className={`lp-navlinks${menu ? " open" : ""}`}>
-            {links.map(([id, l]) => (
-              <a key={id} href={`#${id}`} onClick={() => setMenu(false)}>
-                {l}
-              </a>
-            ))}
+      <header style={{ position: "sticky", top: 0, zIndex: 50, background: "rgba(9,13,22,.94)", borderBottom: `1px solid ${C.line}`, paddingTop: "env(safe-area-inset-top)" }}>
+        <div style={{ ...wrap, padding: "12px 24px", display: "flex", alignItems: "center", gap: 8 }}>
+          <a href="#" aria-label="Coach Stats" style={{ textDecoration: "none", marginRight: "auto" }}>
+            <BrandLogo size={30} />
+          </a>
+          <nav className="lp-nav" style={{ display: "flex" }}>
+            <a href="#funzioni">Funzioni</a>
+            <a href="#schermate">L'app</a>
+            <a href="#piani">Piani</a>
+            <a href="#faq">Domande</a>
           </nav>
-          <div className="lp-nav-btns" style={{ display: "flex", gap: 8 }}>
-            <button className="lp-hide-sm" onClick={onLogin} style={{ ...ghost, padding: "9px 16px", fontSize: 14 }}>
-              Accedi
-            </button>
-            <button onClick={onSignup} style={{ ...primary, padding: "9px 16px", fontSize: 14 }}>
-              Inizia gratis
-            </button>
-            <button className="lp-burger" aria-label="Menu" onClick={() => setMenu((m) => !m)} style={{ ...ghost, padding: "8px 12px", alignItems: "center", fontSize: 16 }}>
-              {menu ? "✕" : "☰"}
-            </button>
-          </div>
+          <button onClick={onLogin} style={text}>
+            Accedi
+          </button>
+          <button onClick={onSignup} style={{ ...primary, padding: "9px 16px", fontSize: 14 }}>
+            Inizia gratis
+          </button>
         </div>
       </header>
 
-      {/* HERO */}
-      <section style={{ ...section, paddingTop: 56 }}>
+      <section style={{ ...sec, paddingTop: 88 }}>
         <div className="lp-hero">
           <div>
-            <div style={{ color: C.amber, fontFamily: mono, fontSize: 12, letterSpacing: 1.2, marginBottom: 14 }}>PER ALLENATORI DI CALCIO E BASKET</div>
-            <h1 style={{ fontFamily: anton, fontWeight: 400, fontSize: "clamp(40px, 7vw, 68px)", lineHeight: 1.02, color: C.white, margin: "0 0 18px" }}>
-              Le statistiche della tua squadra, <span style={{ color: C.amber }}>mentre si gioca.</span>
+            <h1 style={{ fontFamily: anton, fontWeight: 400, fontSize: "clamp(40px, 6.4vw, 64px)", lineHeight: 1.04, color: C.white, margin: "0 0 22px" }}>
+              Le statistiche della tua squadra, mentre si gioca.
             </h1>
-            <p style={{ fontSize: 18, lineHeight: 1.6, color: C.text, maxWidth: 520, margin: "0 0 28px" }}>
-              Cronometro, tiri, cambi e cartellini a portata di dito. A fine partita hai già il report di ogni giocatore, da rivedere o esportare in Excel.
+            <p style={{ fontSize: 17.5, lineHeight: 1.65, color: C.text, maxWidth: 480, margin: "0 0 32px" }}>
+              Coach Stats raccoglie i dati di gara di calcio e basket: tiri, cambi, minuti e cartellini. A fine partita il report di ogni giocatore è già pronto.
             </p>
-            <div className="lp-cta" style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" }}>
               <button onClick={onSignup} style={primary}>
-                Crea il tuo account gratis
+                Crea l'account gratuito
               </button>
-              <a href="#schermate" style={{ ...ghost, textDecoration: "none", display: "inline-block", textAlign: "center" }}>
+              <a href="#schermate" style={{ color: C.text, fontSize: 14.5, textDecoration: "underline", textUnderlineOffset: 4 }}>
                 Guarda l'app
               </a>
             </div>
-            <div style={{ color: C.muted, fontSize: 13, marginTop: 16 }}>Piano Base gratuito · Dai {LEGAL.minAge} anni · Telefono, tablet e PC</div>
+            <div style={{ color: C.muted, fontSize: 13, marginTop: 18 }}>Piano Base gratuito · Dai {LEGAL.minAge} anni · Telefono, tablet e computer</div>
           </div>
           <div className="lp-hero-phone">
-            <Phone name="partita" label="La partita in corso">
+            <Phone name="partita" label="">
               <MockMatch />
             </Phone>
           </div>
         </div>
       </section>
 
-      {/* STRISCIA */}
-      <div style={{ background: C.bg2, borderTop: `1px solid ${C.line}`, borderBottom: `1px solid ${C.line}` }}>
-        <div style={{ maxWidth: 1120, margin: "0 auto", padding: "18px 20px", display: "flex", gap: "10px 34px", flexWrap: "wrap", justifyContent: "center", color: C.text, fontSize: 14 }}>
-          <span>⚽ Calcio</span>
-          <span>🏀 Basket</span>
-          <span>📱 Telefono, tablet e PC</span>
-          <span>☁️ Dati salvati nel cloud</span>
-          <span>📊 Export Excel</span>
-        </div>
-      </div>
-
-      {/* FUNZIONI */}
-      <section id="funzioni" style={section}>
-        <h2 style={h2}>
-          Tutto quello che serve <span style={{ color: C.amber }}>a bordo campo</span>
-        </h2>
-        <p style={lead}>Pensata per essere usata durante la partita: pulsanti grandi, pochi tocchi, nessuna distrazione.</p>
-        <div className="lp-grid">
-          {FEATURES.map((f) => (
-            <div key={f.title} style={{ background: C.card, border: `1px solid ${C.line}`, borderRadius: 14, padding: 22 }}>
-              <div style={{ fontSize: 26, marginBottom: 10 }}>{f.icon}</div>
-              <div style={{ color: C.white, fontWeight: 700, fontSize: 17, marginBottom: 6 }}>{f.title}</div>
-              <div style={{ fontSize: 14.5, lineHeight: 1.6 }}>{f.text}</div>
+      <section id="funzioni" style={{ ...sec, borderTop: `1px solid ${C.line}` }}>
+        <h2 style={h2}>Cosa registri durante la partita</h2>
+        <div className="lp-rows">
+          {FEATURES.map(([t, d]) => (
+            <div key={t} style={{ padding: "20px 0", borderTop: `1px solid ${C.line}` }}>
+              <div style={{ color: C.white, fontWeight: 600, fontSize: 16, marginBottom: 6 }}>{t}</div>
+              <div style={{ fontSize: 14.5, lineHeight: 1.65, color: C.text }}>{d}</div>
             </div>
           ))}
         </div>
       </section>
 
-      {/* COME FUNZIONA */}
-      <section id="come-funziona" style={{ background: C.bg2, borderTop: `1px solid ${C.line}`, borderBottom: `1px solid ${C.line}` }}>
-        <div style={section}>
-          <h2 style={h2}>
-            Come <span style={{ color: C.amber }}>funziona</span>
-          </h2>
-          <p style={lead}>Dalla registrazione alla prima partita tracciata in pochi minuti.</p>
-          <div className="lp-grid">
-            {[
-              ["1", "Crea la squadra", "Scegli lo sport, dai un nome alla squadra e aggiungi i giocatori con numero e ruolo."],
-              ["2", "Imposta la partita", "Indica l'avversario e segna chi è titolare, chi in panchina e chi assente."],
-              ["3", "Traccia e rivedi", "Registra gli eventi durante il gioco. A fine partita trovi tutto nello storico, pronto da esportare."],
-            ].map(([n, t, d]) => (
-              <div key={n} style={{ display: "flex", gap: 16 }}>
-                <div style={{ fontFamily: anton, fontSize: 44, color: C.amber, lineHeight: 1 }}>{n}</div>
-                <div>
-                  <div style={{ color: C.white, fontWeight: 700, fontSize: 17, marginBottom: 6 }}>{t}</div>
-                  <div style={{ fontSize: 14.5, lineHeight: 1.6 }}>{d}</div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* SCHERMATE */}
-      <section id="schermate" style={section}>
-        <h2 style={h2}>
-          L'app <span style={{ color: C.amber }}>da vicino</span>
-        </h2>
-        <p style={lead}>Le schermate che userai ogni settimana: squadre, rosa, partita e storico.</p>
+      <section id="schermate" style={{ ...sec, borderTop: `1px solid ${C.line}` }}>
+        <h2 style={h2}>L'app</h2>
         <div className="lp-phones">
           <Phone name="squadre" label="Le tue squadre">
             <MockTeams />
           </Phone>
-          <Phone name="rosa" label="La rosa e i titolari">
-            <MockRoster />
-          </Phone>
-          <Phone name="partita" label="La partita in tempo reale">
+          <Phone name="partita" label="La partita">
             <MockMatch />
           </Phone>
           <Phone name="storico" label="Storico ed export">
@@ -381,99 +312,51 @@ export default function Landing({ onLogin, onSignup, version }) {
         </div>
       </section>
 
-      {/* PIANI */}
-      <section id="piani" style={{ background: C.bg2, borderTop: `1px solid ${C.line}`, borderBottom: `1px solid ${C.line}` }}>
-        <div style={section}>
-          <h2 style={h2}>
-            Scegli il tuo <span style={{ color: C.amber }}>piano</span>
-          </h2>
-          <p style={lead}>Parti gratis. Passa a Pro o Premium quando ti servono più squadre e lo storico.</p>
-          <div className="lp-grid">
-            {PLANS.map((p) => (
-              <div key={p.id} style={{ background: C.card, border: `${p.highlight ? 2 : 1}px solid ${p.highlight ? C.amber : C.line}`, borderRadius: 14, padding: 24, display: "flex", flexDirection: "column" }}>
-                <div style={{ color: C.white, fontWeight: 700, fontSize: 18 }}>{p.name}</div>
-                <div style={{ fontFamily: anton, fontSize: 38, color: C.amber, margin: "6px 0 0" }}>{p.price}</div>
-                <div style={{ color: C.muted, fontSize: 13, marginBottom: 16 }}>{p.sub}</div>
-                <ul style={{ listStyle: "none", padding: 0, margin: "0 0 20px", flex: 1 }}>
-                  {p.features.map((f) => (
-                    <li key={f} style={{ fontSize: 14.5, lineHeight: 1.5, padding: "5px 0", display: "flex", gap: 8 }}>
-                      <span style={{ color: C.green }}>✓</span>
-                      {f}
-                    </li>
-                  ))}
-                </ul>
-                <button onClick={onSignup} style={p.highlight ? primary : ghost}>
-                  {p.id === "base" ? "Inizia gratis" : "Registrati e scegli"}
-                </button>
+      <section id="piani" style={{ ...sec, borderTop: `1px solid ${C.line}` }}>
+        <h2 style={h2}>Piani</h2>
+        <div className="lp-plans">
+          {PLANS.map((p) => (
+            <div key={p.id} style={{ borderTop: `2px solid ${p.highlight ? C.amber : C.line}`, paddingTop: 20, display: "flex", flexDirection: "column" }}>
+              <div style={{ color: C.white, fontWeight: 600, fontSize: 16 }}>{p.name}</div>
+              <div style={{ fontFamily: anton, fontSize: 36, color: C.white, margin: "8px 0 2px" }}>{p.price}</div>
+              <div style={{ color: C.muted, fontSize: 13, marginBottom: 20 }}>{p.sub}</div>
+              <div style={{ flex: 1, marginBottom: 22 }}>
+                {p.features.map((f) => (
+                  <div key={f} style={{ fontSize: 14.5, lineHeight: 1.5, padding: "9px 0", borderTop: `1px solid ${C.line}` }}>
+                    {f}
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-          <p style={{ color: C.muted, fontSize: 13, marginTop: 18 }}>Prezzi IVA inclusa dove applicabile. Disdici quando vuoi dal portale di fatturazione.</p>
-        </div>
-      </section>
-
-      {/* FAQ */}
-      <section id="faq" style={{ ...section, maxWidth: 820 }}>
-        <h2 style={h2}>
-          Domande <span style={{ color: C.amber }}>frequenti</span>
-        </h2>
-        <div style={{ marginTop: 24 }}>
-          {FAQ.map((f) => (
-            <details key={f.q} style={{ borderTop: `1px solid ${C.line}`, padding: "16px 0" }}>
-              <summary style={{ color: C.white, fontWeight: 600, fontSize: 16, cursor: "pointer" }}>{f.q}</summary>
-              <p style={{ margin: "10px 0 0", fontSize: 15, lineHeight: 1.65 }}>{f.a}</p>
-            </details>
-          ))}
-          <div style={{ borderTop: `1px solid ${C.line}` }} />
-        </div>
-      </section>
-
-      {/* CTA FINALE */}
-      <section style={{ background: C.amber }}>
-        <div style={{ maxWidth: 1120, margin: "0 auto", padding: "52px 20px", textAlign: "center" }}>
-          <h2 style={{ fontFamily: anton, fontWeight: 400, fontSize: "clamp(28px, 5vw, 42px)", color: "#152e21", margin: "0 0 10px" }}>Pronto per la prossima partita?</h2>
-          <p style={{ color: "#3a2a0c", margin: "0 0 22px", fontSize: 16 }}>Crea l'account gratuito e traccia la tua prima partita oggi.</p>
-          <button onClick={onSignup} style={{ ...primary, background: "#152e21", color: C.white }}>
-            Inizia gratis
-          </button>
-        </div>
-      </section>
-
-      {/* FOOTER */}
-      <footer className="lp-foot" style={{ borderTop: `1px solid ${C.line}`, paddingBottom: "env(safe-area-inset-bottom)" }}>
-        <div style={{ maxWidth: 1120, margin: "0 auto", padding: "36px 20px", display: "grid", gap: 28, gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))" }}>
-          <div>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
-              <img src="/favicon.png" alt="" width="30" height="30" style={{ borderRadius: 7 }} />
-              <span style={{ fontFamily: anton, fontSize: 19, color: C.white }}>
-                COACH<span style={{ color: C.amber }}>STATS</span>
-              </span>
+              <button onClick={onSignup} style={p.highlight ? primary : { ...primary, background: "transparent", color: C.white, border: `1px solid ${C.line}` }}>
+                {p.id === "base" ? "Inizia gratis" : "Registrati e scegli"}
+              </button>
             </div>
-            <div style={{ color: C.muted, fontSize: 13, lineHeight: 1.6 }}>Statistiche di partita per allenatori di calcio e basket.</div>
-          </div>
-          <div style={{ display: "grid", gap: 8, alignContent: "start" }}>
-            <div style={{ color: C.white, fontWeight: 700, fontSize: 13, marginBottom: 2 }}>Legale</div>
-            <a href="#/privacy">Privacy Policy</a>
-            <a href="#/cookie">Cookie Policy</a>
-            <a href="#/termini">Termini e Condizioni</a>
-            <a
-              href="#/cookie"
-              onClick={(e) => {
-                e.preventDefault();
-                openCookieNotice();
-              }}
-            >
-              Gestisci cookie
-            </a>
-          </div>
-          <div style={{ display: "grid", gap: 8, alignContent: "start" }}>
-            <div style={{ color: C.white, fontWeight: 700, fontSize: 13, marginBottom: 2 }}>Contatti</div>
-            <a href={`mailto:${LEGAL.email}`}>{LEGAL.email}</a>
-            <span style={{ color: C.muted, fontSize: 13 }}>Servizio riservato a chi ha almeno {LEGAL.minAge} anni</span>
-          </div>
+          ))}
         </div>
-        <div style={{ borderTop: `1px solid ${C.line}`, padding: "14px 20px", textAlign: "center", color: C.muted, fontSize: 12.5 }}>
-          © {new Date().getFullYear()} {LEGAL.ownerName || LEGAL.appName} · v{version}
+        <p style={{ color: C.muted, fontSize: 13, marginTop: 24 }}>Puoi disdire in ogni momento dalla schermata Account. Sotto i 18 anni i piani a pagamento richiedono l'autorizzazione di un genitore.</p>
+      </section>
+
+      <section id="faq" style={{ ...sec, maxWidth: 820, borderTop: `1px solid ${C.line}` }}>
+        <h2 style={h2}>Domande frequenti</h2>
+        {FAQ.map((f) => (
+          <details key={f.q} style={{ borderTop: `1px solid ${C.line}`, padding: "18px 0" }}>
+            <summary style={{ color: C.white, fontWeight: 600, fontSize: 16 }}>{f.q}</summary>
+            <p style={{ margin: "10px 0 0", fontSize: 15, lineHeight: 1.7 }}>{f.a}</p>
+          </details>
+        ))}
+        <div style={{ borderTop: `1px solid ${C.line}` }} />
+      </section>
+
+      <footer className="lp-foot" style={{ borderTop: `1px solid ${C.line}`, paddingBottom: "env(safe-area-inset-bottom)" }}>
+        <div style={{ ...wrap, padding: "36px 24px", display: "flex", gap: "12px 28px", flexWrap: "wrap", alignItems: "center" }}>
+          <BrandLogo size={24} showName />
+          <span style={{ flex: 1 }} />
+          <a href="#/privacy">Privacy</a>
+          <a href="#/cookie">Cookie</a>
+          <a href="#/termini">Termini</a>
+          <a href="#/cookie" onClick={(e) => { e.preventDefault(); openCookieNotice(); }}>Gestisci cookie</a>
+          <a href={`mailto:${LEGAL.email}`}>Contatti</a>
+          <span style={{ color: C.muted, fontSize: 12.5 }}>v{version}</span>
         </div>
       </footer>
     </div>

@@ -1,7 +1,7 @@
 const Stripe = require("stripe");
 const { getDb } = require("./_lib/firebaseAdmin");
 const { withHandler } = require("./_lib/withHandler");
-const { priceMap } = require("./_lib/plans");
+const { priceMap, appUrl, effectivePlan } = require("./_lib/plans");
 
 module.exports = withHandler(async ({ user, body }) => {
   if (!process.env.STRIPE_SECRET_KEY) {
@@ -22,7 +22,16 @@ module.exports = withHandler(async ({ user, body }) => {
 
   const coachRef = db.collection("coaches").doc(user.uid);
   const snap = await coachRef.get();
-  let customerId = snap.exists ? snap.data().billing?.stripeCustomerId : null;
+  const billing = snap.exists ? snap.data().billing || {} : {};
+  let customerId = billing.stripeCustomerId || null;
+
+  // già abbonato (Stripe attivo): niente secondo abbonamento, si gestisce dal portale
+  const live = billing.stripeSubscriptionId && ["active", "trialing", "past_due"].includes(billing.subscriptionStatus);
+  if (live && effectivePlan(billing) !== "base") {
+    const err = new Error("Hai già un abbonamento attivo: cambialo o annullalo da \"Gestisci abbonamento\".");
+    err.statusCode = 409;
+    throw err;
+  }
 
   if (!customerId) {
     const customer = await stripe.customers.create({ email: user.email, metadata: { uid: user.uid } });
@@ -30,13 +39,14 @@ module.exports = withHandler(async ({ user, body }) => {
     await coachRef.set({ billing: { stripeCustomerId: customerId } }, { merge: true });
   }
 
-  const appUrl = process.env.APP_URL || "http://localhost:5173";
+  const base = appUrl();
   const session = await stripe.checkout.sessions.create({
     mode: "subscription",
     customer: customerId,
     line_items: [{ price: priceId, quantity: 1 }],
-    success_url: `${appUrl}/?checkout=success`,
-    cancel_url: `${appUrl}/?checkout=cancel`,
+    locale: "it",
+    success_url: `${base}/?checkout=success`,
+    cancel_url: `${base}/?checkout=cancel`,
     metadata: { uid: user.uid },
     subscription_data: { metadata: { uid: user.uid } },
   });

@@ -4,7 +4,11 @@
   "webDir": "dist",
   "backgroundColor": "#090D16",
   "server": {
-    "androidScheme": "https"
+    "url": "https://coachstats-2026.web.app",
+    "androidScheme": "https",
+    "allowNavigation": [
+      "coachstats-2026.web.app"
+    ]
   },
   "plugins": {
     "FirebaseAuthentication": {

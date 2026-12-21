@@ -10,6 +10,7 @@ import {
   signInWithPopup,
   signInWithCredential,
   deleteUser,
+  sendEmailVerification,
 } from "firebase/auth";
 import { doc, getDoc, setDoc, onSnapshot, serverTimestamp } from "firebase/firestore";
 import * as XLSX from "xlsx";
@@ -17,7 +18,7 @@ import courtBasketballImg from "./assets/court-basketball.png";
 import { Capacitor } from "@capacitor/core";
 import { FirebaseAuthentication } from "@capacitor-firebase/authentication";
 import Landing from "./Landing.jsx";
-import { IntroOverlay } from "./Intro.jsx";
+import { IntroOverlay, BrandLogo } from "./Intro.jsx";
 import { LegalPage, CookieBanner, LegalFooter, LEGAL_ROUTES } from "./Legal.jsx";
 import { LEGAL } from "./legalConfig";
 import pkg from "../package.json";
@@ -32,13 +33,15 @@ const STRIPE_PRICES = {
   pro: { monthly: "price_1TxQNsErElQlkh6NV92kDlH8", annual: "price_1TxQNsErElQlkh6NYFPywWZl" },
   premium: { monthly: "price_1TxQKkErElQlkh6Nq73rqFH3", annual: "price_1TxQSHErElQlkh6NtsTGvuxA" },
 };
+// Unico indirizzo che vede la schermata admin (il server ripete lo stesso controllo, vedi api/_lib/plans.js).
 const ADMIN_EMAILS = ["nico.webdevelop@gmail.com"];
 
 // Base URL delle Vercel Serverless Functions. Se l'app e le API sono sullo stesso
 // dominio (deploy unico su Vercel) puoi lasciarlo vuoto: "/api/..." basta da solo.
 // Se invece l'app resta su Firebase Hosting e le API sono su un dominio Vercel
 // separato, imposta VITE_API_BASE_URL (vedi .env.example) con quel dominio.
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "";
+// Se il secret VITE_API_BASE_URL manca nella build (succede con GitHub Actions) vale il dominio Vercel delle API.
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "https://coach-stats-2026.vercel.app").replace(/\/+$/, "");
 
 // Chiama un endpoint /api/* passando automaticamente il token Firebase dell'utente
 // loggato (equivalente di quello che faceva prima httpsCallable in automatico).
@@ -51,6 +54,11 @@ async function callApi(path, body) {
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
     body: JSON.stringify(body || {}),
   });
+  const type = res.headers.get("content-type") || "";
+  if (!type.includes("application/json")) {
+    // tipico di un indirizzo API sbagliato: il sito risponde con la sua pagina HTML invece che con JSON
+    throw new Error("Il server non risponde correttamente. Riprova tra poco; se continua, controlla l'indirizzo delle API (VITE_API_BASE_URL).");
+  }
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(json.error || "Errore di rete.");
   return json;
@@ -365,39 +373,10 @@ function ageProfile() {
   return { ageConfirmed: true, minAge: LEGAL.minAge, ageConfirmedAt: new Date().toISOString(), termsVersion: LEGAL.termsVersion };
 }
 
-/* Avviso "nuova versione" nell'APK: confronta la versione dell'app con quella pubblicata sul sito */
-function isNewer(a, b) {
-  const [a1, a2] = String(a).split(".").map(Number);
-  const [b1, b2] = String(b).split(".").map(Number);
-  return a1 > b1 || (a1 === b1 && (a2 || 0) > (b2 || 0));
-}
-function UpdateBanner() {
-  const [info, setInfo] = useState(null);
-  useEffect(() => {
-    if (!Capacitor.isNativePlatform()) return;
-    fetch(`${LEGAL.siteUrl}/version.json`, { cache: "no-store" })
-      .then((r) => r.json())
-      .then((j) => isNewer(j.version, pkg.version) && setInfo(j))
-      .catch(() => {});
-  }, []);
-  if (!info) return null;
-  return (
-    <div style={{ background: "#e8a33d", color: "#152e21", padding: "10px 14px", fontSize: 13.5, display: "flex", gap: 10, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}>
-      <span>
-        <strong>Nuova versione {info.version}</strong> disponibile{info.apk ? "." : ": scarica il nuovo APK."}
-      </span>
-      <span style={{ display: "flex", gap: 8 }}>
-        {info.apk && (
-          <a href={info.apk} target="_blank" rel="noreferrer" style={{ background: "#152e21", color: "#f5f3ee", padding: "6px 12px", borderRadius: 7, fontWeight: 700, textDecoration: "none" }}>
-            Scarica
-          </a>
-        )}
-        <button onClick={() => setInfo(null)} style={{ background: "transparent", border: "1px solid #152e21", color: "#152e21", borderRadius: 7, padding: "6px 10px", fontWeight: 700 }}>
-          Più tardi
-        </button>
-      </span>
-    </div>
-  );
+// Nome per il saluto "Ciao, Nome": profilo salvato, altrimenti nome dell'account Google, altrimenti "Mister".
+function greetName(profile, user) {
+  const raw = profile?.firstName || (user?.displayName || "").trim().split(/\s+/)[0] || "Mister";
+  return raw.charAt(0).toUpperCase() + raw.slice(1);
 }
 
 /* ================= APP ================= */
@@ -424,6 +403,7 @@ function AppInner({ onAuthReady }) {
   const [authInfo, setAuthInfo] = useState("");
   const [billing, setBilling] = useState(DEFAULT_BILLING);
   const [route, setRoute] = useState(() => readRoute());
+  const [accountScreenBack, setAccountScreenBack] = useState("teams");
   const [introSeen, setIntroSeen] = useState(() => {
     try {
       return sessionStorage.getItem("cs_intro_seen") === "1";
@@ -440,6 +420,8 @@ function AppInner({ onAuthReady }) {
     setIntroSeen(true);
   };
   const pendingAge = useRef(false); // true se l'utente ha appena confermato età/termini nel form di registrazione
+  const pendingProfile = useRef(null); // nome, cognome e sport inseriti nel form di registrazione
+  const [checkoutMsg, setCheckoutMsg] = useState(""); // esito del ritorno da Stripe
   const saveTimer = useRef(null);
 
   useEffect(() => {
@@ -454,11 +436,31 @@ function AppInner({ onAuthReady }) {
       if (!u) onAuthReady?.();
       if (u) {
         let d = await fetchCoachData(u.uid);
-        if (pendingAge.current && !(d.profile?.ageConfirmed || d.profile?.over18)) {
-          d = { ...d, profile: { ...(d.profile || {}), ...ageProfile() } };
+        const prof = { ...(d.profile || {}) };
+        let changed = false;
+        if (pendingAge.current && !(prof.ageConfirmed || prof.over18)) {
+          Object.assign(prof, ageProfile());
+          changed = true;
+        }
+        if (!prof.firstName) {
+          // nome: dal form di registrazione oppure dall'account Google (nome completo diviso in nome e cognome)
+          const pp = pendingProfile.current;
+          if (pp?.firstName) {
+            Object.assign(prof, { firstName: pp.firstName, lastName: pp.lastName || "" });
+            if (pp.sport) prof.sport = pp.sport;
+            changed = true;
+          } else if (u.displayName) {
+            const [first, ...rest] = u.displayName.trim().split(/\s+/);
+            Object.assign(prof, { firstName: first, lastName: rest.join(" ") });
+            changed = true;
+          }
+        }
+        if (changed) {
+          d = { ...d, profile: prof };
           saveCoachData(u.uid, d);
         }
         pendingAge.current = false;
+        pendingProfile.current = null;
         setData(d);
         setScreen("teams");
         onAuthReady?.();
@@ -487,15 +489,17 @@ function AppInner({ onAuthReady }) {
     [user]
   );
 
-  const handleSignUp = async (email, password) => {
+  const handleSignUp = async (email, password, profile) => {
     setAuthError("");
     setAuthInfo("");
     setAuthBusy(true);
     pendingAge.current = true;
+    pendingProfile.current = profile || null;
     try {
       await createUserWithEmailAndPassword(auth, email, password);
     } catch (e) {
       pendingAge.current = false;
+      pendingProfile.current = null;
       setAuthError(authErrorMessage(e.code));
     }
     setAuthBusy(false);
@@ -530,7 +534,9 @@ function AppInner({ onAuthReady }) {
       pendingAge.current = false;
       const msg = String(e?.message || e || "").toLowerCase();
       if (!(msg.includes("cancel") || e?.code === "12501")) {
-        setAuthError(e?.code?.startsWith?.("auth/") ? authErrorMessage(e.code) : "Accesso con Google non riuscito. Riprova.");
+        // mostra il motivo reale (es. DEVELOPER_ERROR = impronta SHA-1 o google-services.json non allineati)
+        const detail = [e?.code, e?.message].filter(Boolean).join(": ");
+        setAuthError(e?.code?.startsWith?.("auth/") ? authErrorMessage(e.code) : `Accesso con Google non riuscito.${detail ? ` (${detail})` : ""}`);
       }
     }
     setAuthBusy(false);
@@ -551,8 +557,11 @@ function AppInner({ onAuthReady }) {
     }
     setAuthBusy(false);
   };
-  const confirmAge = () => {
-    const next = { ...data, profile: { ...(data.profile || {}), ...ageProfile() } };
+  const confirmProfile = ({ firstName, lastName }) => {
+    const cur = data.profile || {};
+    const needAge = !(cur.ageConfirmed || cur.over18);
+    const prof = { ...cur, ...(needAge ? ageProfile() : {}), ...(firstName ? { firstName, lastName } : {}) };
+    const next = { ...data, profile: prof };
     setData(next);
     saveCoachData(user.uid, next);
   };
@@ -580,6 +589,14 @@ function AppInner({ onAuthReady }) {
     location.hash = "#/accedi";
     setAuthInfo("Account eliminato. I tuoi dati sono stati cancellati.");
   };
+  // ritorno da Stripe (?checkout=success|cancel): messaggio e pulizia dell'indirizzo
+  useEffect(() => {
+    const q = new URLSearchParams(location.search).get("checkout");
+    if (!q) return;
+    setCheckoutMsg(q === "success" ? "Pagamento ricevuto. L'abbonamento si attiva in pochi secondi." : "Pagamento annullato: non è stato addebitato nulla.");
+    history.replaceState(null, "", location.pathname + location.hash);
+  }, []);
+
   const handleLogout = async () => {
     await signOut(auth);
     goHome();
@@ -624,9 +641,15 @@ function AppInner({ onAuthReady }) {
     );
   }
   if (!data) return <FullscreenMsg text="Caricamento…" />;
-  if (!(data.profile?.ageConfirmed || data.profile?.over18)) return <AgeGateScreen onConfirm={confirmAge} onReject={rejectMinor} />;
+  const needAge = !(data.profile?.ageConfirmed || data.profile?.over18);
+  const needName = !data.profile?.firstName;
+  if (needAge || needName) {
+    const [gf, ...gl] = (user.displayName || "").trim().split(/\s+/);
+    return <ProfileGateScreen needAge={needAge} needName={needName} defaults={{ firstName: gf || "", lastName: gl.join(" ") }} onConfirm={confirmProfile} onReject={rejectMinor} />;
+  }
 
   const activeTeam = data.teams.find((t) => t.id === activeTeamId);
+  const isAdminUser = ADMIN_EMAILS.includes((user.email || "").toLowerCase()) && user.emailVerified === true;
 
   const startMatchSetup = (teamId) => {
     setActiveTeamId(teamId);
@@ -714,14 +737,20 @@ function AppInner({ onAuthReady }) {
         }
       `}</style>
 
-      <UpdateBanner />
+      {checkoutMsg && (
+        <div style={{ background: "#e8a33d", color: "#152e21", padding: "10px 16px", fontSize: 13.5, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+          <span>{checkoutMsg}</span>
+          <button onClick={() => setCheckoutMsg("")} style={{ background: "transparent", border: "1px solid #152e21", color: "#152e21", borderRadius: 7, padding: "4px 10px", fontWeight: 700 }}>
+            Chiudi
+          </button>
+        </div>
+      )}
       {screen === "teams" && (
         <TeamsScreen
           data={data}
           persist={persist}
-          coachName={user.email}
-          onLogout={handleLogout}
-          onDeleteAccount={handleDeleteAccount}
+          greetName={greetName(data.profile, user)}
+          onOpenAccount={() => setScreen("account")}
           onOpenTeam={(id) => {
             setActiveTeamId(id);
             setScreen("roster");
@@ -756,24 +785,33 @@ function AppInner({ onAuthReady }) {
       {screen === "history" && activeTeam && (
         <MatchHistoryScreen data={data} team={activeTeam} onBack={() => setScreen("teams")} billing={billing} onOpenPlans={() => setScreen("plans")} />
       )}
-      {screen === "plans" && <PlansScreen billing={billing} onBack={() => setScreen("teams")} coachEmail={user.email} />}
+      {screen === "account" && (
+        <AccountScreen
+          user={user}
+          data={data}
+          persist={persist}
+          billing={billing}
+          isAdmin={isAdminUser}
+          onBack={() => setScreen("teams")}
+          onOpenPlans={() => setScreen("plans")}
+          onOpenAdmin={() => setScreen("admin")}
+          onLogout={handleLogout}
+          onDeleteAccount={handleDeleteAccount}
+        />
+      )}
+      {screen === "admin" && isAdminUser && <AdminScreen onBack={() => setScreen("account")} />}
+      {screen === "plans" && <PlansScreen billing={billing} onBack={() => setScreen("teams")} />}
       <LegalFooter version={pkg.version} />
       <CookieBanner />
     </div>
   );
 }
 
-/* ================= PIANI DI ABBONAMENTO ================= */
-function PlansScreen({ billing, onBack, coachEmail }) {
-  const [cycle, setCycle] = useState("monthly");
-  const [busyPlan, setBusyPlan] = useState(null);
-  const [error, setError] = useState("");
-
-  const [redeemInput, setRedeemInput] = useState("");
-  const [redeemBusy, setRedeemBusy] = useState(false);
-  const [redeemMsg, setRedeemMsg] = useState("");
-
-  const isAdmin = ADMIN_EMAILS.includes(coachEmail);
+/* ================= ADMIN: CODICI PREPAGATI =================
+   Raggiungibile solo dalla scheda Account e solo se l'utente è l'amministratore (ADMIN_EMAILS, email verificata).
+   Il server ripete lo stesso controllo: anche chiamando l'API a mano, un altro utente riceve "Non autorizzato". */
+function AdminScreen({ onBack }) {
+  const [err, setErr] = useState("");
   const [adminPlan, setAdminPlan] = useState("pro");
   const [adminCycle, setAdminCycle] = useState("monthly");
   const [adminQty, setAdminQty] = useState(1);
@@ -782,6 +820,135 @@ function PlansScreen({ billing, onBack, coachEmail }) {
   const [generatedCodes, setGeneratedCodes] = useState([]);
   const [codeHistory, setCodeHistory] = useState([]);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const generateCodes = async () => {
+    setAdminBusy(true);
+    setGeneratedCodes([]);
+    try {
+      const res = await callCreateRedemptionCode({ plan: adminPlan, cycle: adminCycle, quantity: adminQty, note: adminNote });
+      setGeneratedCodes(res.codes || []);
+    } catch (e) {
+      setErr(e.message || "Errore nella generazione dei codici.");
+    }
+    setAdminBusy(false);
+  };
+
+  const loadHistory = async () => {
+    setHistoryOpen(true);
+    try {
+      const res = await callListRedemptionCodes();
+      setCodeHistory(res.codes || []);
+    } catch (e) {
+      setErr(e.message || "Errore nel caricamento dello storico codici.");
+    }
+  };
+
+  return (
+    <div className="cs-container" style={{ maxWidth: 760, margin: "0 auto", padding: "28px 20px 60px" }}>
+      <button onClick={onBack} style={backBtnStyle}>
+        ← Account
+      </button>
+      <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 32, color: "#f5f3ee", margin: "14px 0 18px" }}>
+        CODICI <span style={{ color: "#e8a33d" }}>PREPAGATI</span>
+      </div>
+      {err && <div style={{ color: "#e8867a", background: "#2e1712", border: "1px solid #5c2e26", borderRadius: 8, padding: "8px 12px", fontSize: 13, marginBottom: 14 }}>{err}</div>}
+              <div style={{ background: "#1c2e1e", border: "1px solid #3fae68", borderRadius: 12, padding: "16px 18px", marginBottom: 20 }}>
+          <div style={{ color: "#3fae68", fontWeight: 700, fontSize: 14, marginBottom: 10 }}>Genera codici prepagati</div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+            <select
+              value={adminPlan}
+              onChange={(e) => setAdminPlan(e.target.value)}
+              style={{ padding: "9px 10px", borderRadius: 8, border: "1px solid #3a5c46", background: "#0f2318", color: "#f5f3ee", fontSize: 13 }}
+            >
+              <option value="pro">Pro</option>
+              <option value="premium">Premium</option>
+            </select>
+            <select
+              value={adminCycle}
+              onChange={(e) => setAdminCycle(e.target.value)}
+              style={{ padding: "9px 10px", borderRadius: 8, border: "1px solid #3a5c46", background: "#0f2318", color: "#f5f3ee", fontSize: 13 }}
+            >
+              <option value="monthly">1 mese</option>
+              <option value="annual">1 anno</option>
+            </select>
+            <input
+              type="number"
+              min={1}
+              max={50}
+              value={adminQty}
+              onChange={(e) => setAdminQty(Math.min(50, Math.max(1, parseInt(e.target.value, 10) || 1)))}
+              style={{ width: 70, padding: "9px 10px", borderRadius: 8, border: "1px solid #3a5c46", background: "#0f2318", color: "#f5f3ee", fontSize: 13 }}
+            />
+            <input
+              value={adminNote}
+              onChange={(e) => setAdminNote(e.target.value)}
+              placeholder="Nota (es. nome cliente)"
+              style={{ flex: "1 1 160px", padding: "9px 10px", borderRadius: 8, border: "1px solid #3a5c46", background: "#0f2318", color: "#f5f3ee", fontSize: 13 }}
+            />
+            <button
+              disabled={adminBusy}
+              onClick={generateCodes}
+              style={{ padding: "9px 16px", borderRadius: 8, border: "none", background: "#e8a33d", color: "#152e21", fontWeight: 700, fontSize: 13 }}
+            >
+              {adminBusy ? "Genero…" : "Genera"}
+            </button>
+          </div>
+
+          {generatedCodes.length > 0 && (
+            <div style={{ background: "#0f2318", borderRadius: 8, padding: 12, marginBottom: 10 }}>
+              <div style={{ color: "#8fab9a", fontSize: 11.5, marginBottom: 6 }}>Codici generati (copiali prima di uscire, non verranno mostrati di nuovo qui):</div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                {generatedCodes.map((c) => (
+                  <span key={c} style={{ fontFamily: "'Space Mono', monospace", background: "#152e21", border: "1px solid #3a5c46", borderRadius: 6, padding: "5px 9px", color: "#e8a33d", fontSize: 12.5 }}>
+                    {c}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <button onClick={loadHistory} style={{ background: "none", border: "none", color: "#8fab9a", fontSize: 12, textDecoration: "underline", padding: 0 }}>
+            {historyOpen ? "Aggiorna storico codici" : "Vedi storico codici generati"}
+          </button>
+          {historyOpen && (
+            <div style={{ marginTop: 10, maxHeight: 220, overflowY: "auto", display: "grid", gap: 6 }}>
+              {codeHistory.length === 0 && <div style={{ color: "#6d8a78", fontSize: 12 }}>Nessun codice generato finora.</div>}
+              {codeHistory.map((c) => (
+                <div
+                  key={c.code}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    gap: 8,
+                    fontSize: 12,
+                    color: c.used ? "#6d8a78" : "#cfe0d4",
+                    borderBottom: "1px solid #2c4a37",
+                    paddingBottom: 5,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <span style={{ fontFamily: "'Space Mono', monospace" }}>{c.code}</span>
+                  <span>
+                    {PLAN_LABELS[c.plan]} · {c.cycle === "monthly" ? "1 mese" : "1 anno"} {c.note ? `· ${c.note}` : ""} · {c.used ? "usato" : "disponibile"}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+    </div>
+  );
+}
+
+/* ================= PIANI DI ABBONAMENTO ================= */
+function PlansScreen({ billing, onBack }) {
+  const [cycle, setCycle] = useState("monthly");
+  const [busyPlan, setBusyPlan] = useState(null);
+  const [error, setError] = useState("");
+
+  const [redeemInput, setRedeemInput] = useState("");
+  const [redeemBusy, setRedeemBusy] = useState(false);
+  const [redeemMsg, setRedeemMsg] = useState("");
+
 
   const redeem = async () => {
     if (!redeemInput.trim()) return;
@@ -800,28 +967,6 @@ function PlansScreen({ billing, onBack, coachEmail }) {
       setRedeemMsg(e.message || "Errore durante il riscatto del codice.");
     }
     setRedeemBusy(false);
-  };
-
-  const generateCodes = async () => {
-    setAdminBusy(true);
-    setGeneratedCodes([]);
-    try {
-      const res = await callCreateRedemptionCode({ plan: adminPlan, cycle: adminCycle, quantity: adminQty, note: adminNote });
-      setGeneratedCodes(res.codes || []);
-    } catch (e) {
-      setError(e.message || "Errore nella generazione dei codici.");
-    }
-    setAdminBusy(false);
-  };
-
-  const loadHistory = async () => {
-    setHistoryOpen(true);
-    try {
-      const res = await callListRedemptionCodes();
-      setCodeHistory(res.codes || []);
-    } catch (e) {
-      setError(e.message || "Errore nel caricamento dello storico codici.");
-    }
   };
 
   const plans = [
@@ -962,94 +1107,6 @@ function PlansScreen({ billing, onBack, coachEmail }) {
         {redeemMsg && <div style={{ color: "#cfe0d4", fontSize: 12.5, marginTop: 8 }}>{redeemMsg}</div>}
       </div>
 
-      {/* PANNELLO ADMIN — genera codici da vendere per contanti (visibile solo a te) */}
-      {isAdmin && (
-        <div style={{ background: "#1c2e1e", border: "1px solid #3fae68", borderRadius: 12, padding: "16px 18px", marginBottom: 26 }}>
-          <div style={{ color: "#3fae68", fontWeight: 700, fontSize: 14, marginBottom: 10 }}>⚙ Genera codici prepagati (admin)</div>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
-            <select
-              value={adminPlan}
-              onChange={(e) => setAdminPlan(e.target.value)}
-              style={{ padding: "9px 10px", borderRadius: 8, border: "1px solid #3a5c46", background: "#0f2318", color: "#f5f3ee", fontSize: 13 }}
-            >
-              <option value="pro">Pro</option>
-              <option value="premium">Premium</option>
-            </select>
-            <select
-              value={adminCycle}
-              onChange={(e) => setAdminCycle(e.target.value)}
-              style={{ padding: "9px 10px", borderRadius: 8, border: "1px solid #3a5c46", background: "#0f2318", color: "#f5f3ee", fontSize: 13 }}
-            >
-              <option value="monthly">1 mese</option>
-              <option value="annual">1 anno</option>
-            </select>
-            <input
-              type="number"
-              min={1}
-              max={50}
-              value={adminQty}
-              onChange={(e) => setAdminQty(Math.min(50, Math.max(1, parseInt(e.target.value, 10) || 1)))}
-              style={{ width: 70, padding: "9px 10px", borderRadius: 8, border: "1px solid #3a5c46", background: "#0f2318", color: "#f5f3ee", fontSize: 13 }}
-            />
-            <input
-              value={adminNote}
-              onChange={(e) => setAdminNote(e.target.value)}
-              placeholder="Nota (es. nome cliente)"
-              style={{ flex: "1 1 160px", padding: "9px 10px", borderRadius: 8, border: "1px solid #3a5c46", background: "#0f2318", color: "#f5f3ee", fontSize: 13 }}
-            />
-            <button
-              disabled={adminBusy}
-              onClick={generateCodes}
-              style={{ padding: "9px 16px", borderRadius: 8, border: "none", background: "#e8a33d", color: "#152e21", fontWeight: 700, fontSize: 13 }}
-            >
-              {adminBusy ? "Genero…" : "Genera"}
-            </button>
-          </div>
-
-          {generatedCodes.length > 0 && (
-            <div style={{ background: "#0f2318", borderRadius: 8, padding: 12, marginBottom: 10 }}>
-              <div style={{ color: "#8fab9a", fontSize: 11.5, marginBottom: 6 }}>Codici generati (copiali prima di uscire, non verranno mostrati di nuovo qui):</div>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                {generatedCodes.map((c) => (
-                  <span key={c} style={{ fontFamily: "'Space Mono', monospace", background: "#152e21", border: "1px solid #3a5c46", borderRadius: 6, padding: "5px 9px", color: "#e8a33d", fontSize: 12.5 }}>
-                    {c}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <button onClick={loadHistory} style={{ background: "none", border: "none", color: "#8fab9a", fontSize: 12, textDecoration: "underline", padding: 0 }}>
-            {historyOpen ? "Aggiorna storico codici" : "Vedi storico codici generati"}
-          </button>
-          {historyOpen && (
-            <div style={{ marginTop: 10, maxHeight: 220, overflowY: "auto", display: "grid", gap: 6 }}>
-              {codeHistory.length === 0 && <div style={{ color: "#6d8a78", fontSize: 12 }}>Nessun codice generato finora.</div>}
-              {codeHistory.map((c) => (
-                <div
-                  key={c.code}
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    gap: 8,
-                    fontSize: 12,
-                    color: c.used ? "#6d8a78" : "#cfe0d4",
-                    borderBottom: "1px solid #2c4a37",
-                    paddingBottom: 5,
-                    flexWrap: "wrap",
-                  }}
-                >
-                  <span style={{ fontFamily: "'Space Mono', monospace" }}>{c.code}</span>
-                  <span>
-                    {PLAN_LABELS[c.plan]} · {c.cycle === "monthly" ? "1 mese" : "1 anno"} {c.note ? `· ${c.note}` : ""} · {c.used ? "usato" : "disponibile"}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 14 }}>
         {plans.map((p) => {
           const isCurrent = billing.plan === p.id;
@@ -1173,6 +1230,9 @@ export function LoginScreen({ initialMode = "signin", onBack, onSignIn, onSignUp
   const [password, setPassword] = useState("");
   const [birth, setBirth] = useState("");
   const [accepted, setAccepted] = useState(false);
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
+  const [sport, setSport] = useState("");
   const [localError, setLocalError] = useState("");
 
   useEffect(() => setMode(initialMode), [initialMode]);
@@ -1205,7 +1265,10 @@ export function LoginScreen({ initialMode = "signin", onBack, onSignIn, onSignUp
     if (mode === "signin") {
       setLocalError("");
       onSignIn(email.trim(), password);
-    } else if (checkAge()) onSignUp(email.trim(), password);
+      return;
+    }
+    if (!firstName.trim() || !lastName.trim()) return setLocalError("Inserisci nome e cognome.");
+    if (checkAge()) onSignUp(email.trim(), password, { firstName: firstName.trim(), lastName: lastName.trim(), sport });
   };
 
   const google = () => {
@@ -1280,6 +1343,20 @@ export function LoginScreen({ initialMode = "signin", onBack, onSignIn, onSignUp
           ))}
         </div>
 
+        {mode === "signup" && (
+          <>
+            <div style={{ display: "flex", gap: 10 }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <label style={labelStyle}>NOME</label>
+                <input value={firstName} onChange={(e) => setFirstName(e.target.value)} autoComplete="given-name" style={inputStyle} />
+              </div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <label style={labelStyle}>COGNOME</label>
+                <input value={lastName} onChange={(e) => setLastName(e.target.value)} autoComplete="family-name" style={inputStyle} />
+              </div>
+            </div>
+          </>
+        )}
         <label style={labelStyle}>EMAIL</label>
         <input
           type="email"
@@ -1301,7 +1378,19 @@ export function LoginScreen({ initialMode = "signin", onBack, onSignIn, onSignUp
           style={inputStyle}
         />
 
-        {mode === "signup" && <AgeFields birth={birth} setBirth={setBirth} accepted={accepted} setAccepted={setAccepted} />}
+        {mode === "signup" && (
+          <>
+            <label style={labelStyle}>SPORT CHE ALLENI (FACOLTATIVO)</label>
+            <div style={{ display: "flex", gap: 6, margin: "8px 0 16px" }}>
+              {[["soccer", "Calcio"], ["basketball", "Basket"], ["both", "Entrambi"]].map(([id, l]) => (
+                <button key={id} type="button" onClick={() => setSport(sport === id ? "" : id)} style={{ flex: 1, padding: "9px 0", borderRadius: 8, border: sport === id ? "1px solid #e8a33d" : "1px solid #3a5c46", background: sport === id ? "#2a3d24" : "transparent", color: "#f5f3ee", fontSize: 13 }}>
+                  {l}
+                </button>
+              ))}
+            </div>
+            <AgeFields birth={birth} setBirth={setBirth} accepted={accepted} setAccepted={setAccepted} />
+          </>
+        )}
 
         {mode === "signin" && (
           <button
@@ -1350,7 +1439,7 @@ export function LoginScreen({ initialMode = "signin", onBack, onSignIn, onSignUp
               onClick={google}
               style={{ width: "100%", padding: "12px 0", borderRadius: 10, border: "1px solid #3a5c46", background: "#f5f3ee", color: "#152e21", fontWeight: 700, fontSize: 14, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}
             >
-              <span style={{ fontSize: 16 }}>G</span> {mode === "signup" ? "Registrati con Google" : "Accedi con Google"}
+              {mode === "signup" ? "Registrati con Google" : "Accedi con Google"}
             </button>
           </>
         )}
@@ -1363,23 +1452,26 @@ export function LoginScreen({ initialMode = "signin", onBack, onSignIn, onSignUp
   );
 }
 
-/* Schermata mostrata se l'account non ha ancora confermato l'età minima
-   (accesso con Google dalla scheda "Accedi" e account creati prima di questa versione). */
-function AgeGateScreen({ onConfirm, onReject }) {
+/* Schermata mostrata se all'account manca ancora l'età minima confermata e/o il nome
+   (accesso con Google dalla scheda "Accedi", account creati prima di questa versione). */
+function ProfileGateScreen({ needAge, needName, defaults, onConfirm, onReject }) {
   const [birth, setBirth] = useState("");
   const [accepted, setAccepted] = useState(false);
+  const [firstName, setFirstName] = useState(defaults?.firstName || "");
+  const [lastName, setLastName] = useState(defaults?.lastName || "");
   const [err, setErr] = useState("");
-  const [minor, setMinor] = useState(false);
+  const field = { width: "100%", marginTop: 8, marginBottom: 14, padding: "12px 14px", borderRadius: 10, border: "1px solid #3a5c46", background: "#0f2318", color: "#f5f3ee", fontSize: 15 };
+  const label = { color: "#cfe0d4", fontSize: 12, fontWeight: 600, letterSpacing: 0.5 };
 
   const go = () => {
-    const age = ageFromDate(birth);
-    if (age === null) return setErr("Inserisci la tua data di nascita.");
-    if (age < MIN_AGE) {
-      setMinor(true);
-      return onReject();
+    if (needName && !firstName.trim()) return setErr("Inserisci il tuo nome.");
+    if (needAge) {
+      const age = ageFromDate(birth);
+      if (age === null) return setErr("Inserisci la tua data di nascita.");
+      if (age < MIN_AGE) return onReject();
+      if (!accepted) return setErr("Per continuare devi accettare i Termini e la Privacy Policy.");
     }
-    if (!accepted) return setErr("Per continuare devi accettare i Termini e la Privacy Policy.");
-    onConfirm();
+    onConfirm({ firstName: firstName.trim(), lastName: lastName.trim() });
   };
 
   return (
@@ -1388,20 +1480,26 @@ function AgeGateScreen({ onConfirm, onReject }) {
         <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 26, color: "#f5f3ee", marginBottom: 6 }}>
           UN ULTIMO <span style={{ color: "#e8a33d" }}>PASSAGGIO</span>
         </div>
-        {minor ? (
-          <div style={{ color: "#e8867a", fontSize: 14, lineHeight: 1.6 }}>
-            Coach Stats è riservato a chi ha almeno {MIN_AGE} anni. L'account non è stato attivato.
+        <div style={{ color: "#9db8a8", fontSize: 13.5, lineHeight: 1.6, marginBottom: 18 }}>
+          {needName && needAge ? "Dicci come ti chiami e confermaci l'età." : needName ? "Dicci come ti chiami: lo useremo per salutarti." : "Confermaci l'età e accetta i Termini."}
+        </div>
+        {needName && (
+          <div style={{ display: "flex", gap: 10 }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <label style={label}>NOME</label>
+              <input value={firstName} onChange={(e) => setFirstName(e.target.value)} autoComplete="given-name" style={field} />
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <label style={label}>COGNOME</label>
+              <input value={lastName} onChange={(e) => setLastName(e.target.value)} autoComplete="family-name" style={field} />
+            </div>
           </div>
-        ) : (
-          <>
-            <div style={{ color: "#9db8a8", fontSize: 13.5, lineHeight: 1.6, marginBottom: 18 }}>Prima di continuare, confermaci la tua età e accetta i Termini.</div>
-            <AgeFields birth={birth} setBirth={setBirth} accepted={accepted} setAccepted={setAccepted} />
-            {err && <div style={{ color: "#e8867a", background: "#2e1712", border: "1px solid #5c2e26", borderRadius: 8, padding: "8px 10px", fontSize: 12.5, marginBottom: 14 }}>{err}</div>}
-            <button onClick={go} style={{ width: "100%", padding: "13px 0", borderRadius: 10, border: "none", background: "#e8a33d", color: "#152e21", fontWeight: 700, fontSize: 15 }}>
-              Continua
-            </button>
-          </>
         )}
+        {needAge && <AgeFields birth={birth} setBirth={setBirth} accepted={accepted} setAccepted={setAccepted} />}
+        {err && <div style={{ color: "#e8867a", background: "#2e1712", border: "1px solid #5c2e26", borderRadius: 8, padding: "8px 10px", fontSize: 12.5, marginBottom: 14 }}>{err}</div>}
+        <button onClick={go} style={{ width: "100%", padding: "13px 0", borderRadius: 10, border: "none", background: "#e8a33d", color: "#152e21", fontWeight: 700, fontSize: 15 }}>
+          Continua
+        </button>
       </div>
     </div>
   );
@@ -1425,13 +1523,12 @@ function StatCard({ label, value, hint }) {
   );
 }
 
-export function TeamsScreen({ data, persist, coachName, onLogout, onDeleteAccount, onOpenTeam, onStartMatch, onResumeMatch, onOpenHistory, billing, onOpenPlans }) {
+export function TeamsScreen({ data, persist, greetName, onOpenAccount, onOpenTeam, onStartMatch, onResumeMatch, onOpenHistory, billing, onOpenPlans }) {
   const [showNew, setShowNew] = useState(false);
   const [name, setName] = useState("");
   const [league, setLeague] = useState("");
   const [sport, setSport] = useState("soccer");
   const [limitMsg, setLimitMsg] = useState("");
-  const [showDelete, setShowDelete] = useState(false);
   const teamLimit = TEAM_LIMIT[billing.plan] ?? 1;
   const atTeamLimit = data.teams.length >= teamLimit;
 
@@ -1448,7 +1545,6 @@ export function TeamsScreen({ data, persist, coachName, onLogout, onDeleteAccoun
     .flatMap((t) => history(t.id).map((h) => ({ ...h, teamName: t.name, sport: t.sport })))
     .sort((a, b) => String(b.endTime || b.date || "").localeCompare(String(a.endTime || a.date || "")))
     .slice(0, 5);
-  const shortName = (coachName || "").split("@")[0];
   const limitText = () => `Il piano ${PLAN_LABELS[billing.plan]} permette al massimo ${teamLimit} squadr${teamLimit === 1 ? "a" : "e"}. Passa a un piano superiore per aggiungerne altre.`;
 
   const addTeam = () => {
@@ -1480,25 +1576,26 @@ export function TeamsScreen({ data, persist, coachName, onLogout, onDeleteAccoun
   return (
     <div className="cs-container cs-home" style={{ maxWidth: 1040, margin: "0 auto", padding: "22px 20px 60px" }}>
       {/* barra superiore */}
-      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 22 }}>
-        <img src="/favicon.png" alt="" width="36" height="36" style={{ borderRadius: 9 }} />
-        <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 22, color: "#f5f3ee", letterSpacing: 0.5, marginRight: "auto" }}>
-          COACH<span style={{ color: "#e8a33d" }}>STATS</span>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 26 }}>
+        <div style={{ marginRight: "auto" }}>
+          <BrandLogo size={30} />
         </div>
         <button onClick={onOpenPlans} style={billing.plan === "base" ? btn("#e8a33d", "#152e21") : btn("transparent", "#cfe0d4", "1px solid #3a5c46")}>
-          {billing.plan === "base" ? "⭐ Passa a Pro" : `Piano ${PLAN_LABELS[billing.plan]}`}
+          {billing.plan === "base" ? "Passa a Pro" : `Piano ${PLAN_LABELS[billing.plan]}`}
         </button>
-        <button onClick={onLogout} style={btn("transparent", "#cfe0d4", "1px solid #3a5c46")}>
-          Esci
+        <button onClick={onOpenAccount} style={btn("transparent", "#cfe0d4", "1px solid #3a5c46")}>
+          Account
         </button>
       </div>
 
       {/* saluto */}
-      <div style={{ marginBottom: 18 }}>
-        <div style={{ fontFamily: "'Anton', sans-serif", fontSize: "clamp(26px, 5vw, 36px)", color: "#f5f3ee", lineHeight: 1.1 }}>
-          CIAO, <span style={{ color: "#e8a33d" }}>{shortName.toUpperCase() || "MISTER"}</span>
+      <div style={{ marginBottom: 22 }}>
+        <div style={{ fontFamily: "'Anton', sans-serif", fontSize: "clamp(30px, 6vw, 44px)", color: "#f5f3ee", lineHeight: 1.1 }}>
+          CIAO, <span style={{ color: "#e8a33d" }}>{greetName.toUpperCase()}</span>
         </div>
-        <div style={{ color: "#8fab9a", fontSize: 13.5, marginTop: 4 }}>{coachName}</div>
+        <div style={{ color: "#8fab9a", fontSize: 14, marginTop: 6 }}>
+          {data.teams.length === 0 ? "Crea la tua prima squadra per iniziare." : "Ecco la situazione delle tue squadre."}
+        </div>
       </div>
 
       {/* numeri */}
@@ -1519,7 +1616,7 @@ export function TeamsScreen({ data, persist, coachName, onLogout, onDeleteAccoun
             </div>
           </div>
           <button onClick={() => onResumeMatch(t.id)} style={btn("#3fae68", "#0f2318")}>
-            ▶ Riprendi
+            Riprendi
           </button>
         </div>
       ))}
@@ -1542,11 +1639,11 @@ export function TeamsScreen({ data, persist, coachName, onLogout, onDeleteAccoun
           return (
             <div key={t.id} style={{ background: "#152e21", border: "1px solid #2c4a37", borderRadius: 14, padding: 16 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                <div style={{ width: 46, height: 46, borderRadius: 12, background: "#0f2318", border: "1px solid #2c4a37", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 24, flexShrink: 0 }}>{SPORTS[t.sport].icon}</div>
+                <div style={{ width: 44, height: 44, borderRadius: 10, background: "#0f2318", border: "1px solid #2c4a37", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "'Anton', sans-serif", fontSize: 17, color: "#e8a33d", letterSpacing: 0.5, flexShrink: 0 }}>{t.name.split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase()}</div>
                 <div style={{ minWidth: 0, flex: 1 }}>
                   <div style={{ color: "#f5f3ee", fontWeight: 700, fontSize: 17, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.name}</div>
                   <div style={{ color: "#8fab9a", fontSize: 12.5 }}>
-                    {t.league || SPORTS[t.sport].label} · {roster} giocatori · {hist.length} partite
+                    {SPORTS[t.sport].label}{t.league ? ` · ${t.league}` : ""} · {roster} giocatori · {hist.length} partite
                   </div>
                 </div>
                 {last && (
@@ -1560,11 +1657,11 @@ export function TeamsScreen({ data, persist, coachName, onLogout, onDeleteAccoun
               </div>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 14 }}>
                 <button onClick={() => (live ? onResumeMatch(t.id) : onStartMatch(t.id))} disabled={roster === 0} style={{ ...btn(roster === 0 ? "#2c4a37" : "#3fae68", "#0f2318"), flex: "1 1 140px" }}>
-                  {live ? "▶ Riprendi" : "▶ Inizia partita"}
+                  {live ? "Riprendi" : "Inizia partita"}
                 </button>
                 <button onClick={() => onOpenTeam(t.id)} style={btn("#e8a33d", "#152e21")}>Rosa</button>
                 <button onClick={() => onOpenHistory(t.id)} style={btn("transparent", "#cfe0d4", "1px solid #3a5c46")}>Storico</button>
-                <button onClick={() => removeTeam(t)} title="Elimina squadra" aria-label={`Elimina ${t.name}`} style={btn("transparent", "#c1443b", "1px solid #4a2c2c")}>🗑</button>
+                <button onClick={() => removeTeam(t)} aria-label={`Elimina ${t.name}`} style={btn("transparent", "#c1443b", "1px solid #4a2c2c")}>Elimina</button>
               </div>
               {roster === 0 && <div style={{ color: "#8fab9a", fontSize: 12, marginTop: 8 }}>Aggiungi almeno un giocatore dalla Rosa per iniziare una partita.</div>}
             </div>
@@ -1601,7 +1698,7 @@ export function TeamsScreen({ data, persist, coachName, onLogout, onDeleteAccoun
           <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
             {Object.entries(SPORTS).map(([key, s]) => (
               <button key={key} onClick={() => setSport(key)} style={{ flex: 1, padding: "10px 0", borderRadius: 8, border: sport === key ? "1px solid #e8a33d" : "1px solid #3a5c46", background: sport === key ? "#2a3d24" : "transparent", color: "#f5f3ee", fontSize: 13 }}>
-                {s.icon} {s.label}
+                {s.label}
               </button>
             ))}
           </div>
@@ -1623,7 +1720,6 @@ export function TeamsScreen({ data, persist, coachName, onLogout, onDeleteAccoun
           <div style={{ display: "grid", gap: 8 }}>
             {recent.map((h) => (
               <div key={h.id} style={{ background: "#152e21", border: "1px solid #2c4a37", borderLeft: `4px solid ${RESULT_COLOR[matchResult(h)]}`, borderRadius: 10, padding: "10px 14px", display: "flex", alignItems: "center", gap: 12 }}>
-                <span style={{ fontSize: 18 }}>{SPORTS[h.sport].icon}</span>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ color: "#f5f3ee", fontWeight: 600, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {h.teamName} vs {h.opponent || "—"}
@@ -1639,9 +1735,176 @@ export function TeamsScreen({ data, persist, coachName, onLogout, onDeleteAccoun
         </>
       )}
 
-      <div style={{ marginTop: 40, paddingTop: 16, borderTop: "1px solid #2c4a37", color: "#6d8a78", fontSize: 12, display: "flex", gap: 14, flexWrap: "wrap" }}>
-        <button onClick={() => setShowDelete(true)} style={{ background: "none", border: "none", padding: 0, color: "#c1443b", fontSize: 12, textDecoration: "underline", cursor: "pointer" }}>
-          Elimina account
+    </div>
+  );
+}
+
+/* ================= ACCOUNT ================= */
+const SPORT_LABELS = { soccer: "Calcio", basketball: "Basket", both: "Calcio e basket" };
+
+function fmtDate(ms) {
+  return new Date(ms).toLocaleDateString("it-IT", { day: "numeric", month: "long", year: "numeric" });
+}
+
+// Stato abbonamento in parole + tempo rimanente (giorni) a partire da billing.currentPeriodEnd.
+export function subscriptionInfo(billing, now = Date.now()) {
+  const plan = billing.plan || "base";
+  if (plan === "base") return { plan, title: "Piano Base", detail: "Gratuito, senza scadenza.", days: null };
+  const end = billing.currentPeriodEnd;
+  const endMs = end?.toMillis ? end.toMillis() : end ? new Date(end).getTime() : null;
+  const stripe = !!billing.stripeSubscriptionId;
+  if (!endMs) return { plan, title: `Piano ${PLAN_LABELS[plan]}`, detail: "Attivo.", days: null };
+  const days = Math.max(0, Math.ceil((endMs - now) / 86400000));
+  const renew = stripe && billing.subscriptionStatus !== "canceled";
+  return {
+    plan,
+    title: `Piano ${PLAN_LABELS[plan]}`,
+    detail: renew ? `Si rinnova il ${fmtDate(endMs)}.` : `Attivo fino al ${fmtDate(endMs)}.`,
+    days,
+  };
+}
+
+export function AccountScreen({ user, data, persist, billing, isAdmin, onBack, onOpenPlans, onOpenAdmin, onLogout, onDeleteAccount }) {
+  const profile = data.profile || {};
+  const [firstName, setFirstName] = useState(profile.firstName || "");
+  const [lastName, setLastName] = useState(profile.lastName || "");
+  const [saved, setSaved] = useState(false);
+  const [showDelete, setShowDelete] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const sub = subscriptionInfo(billing);
+  const dirty = firstName.trim() !== (profile.firstName || "") || lastName.trim() !== (profile.lastName || "");
+
+  const saveProfile = () => {
+    if (!firstName.trim()) return;
+    persist({ ...data, profile: { ...profile, firstName: firstName.trim(), lastName: lastName.trim() } });
+    setSaved(true);
+    setTimeout(() => setSaved(false), 2000);
+  };
+  const portal = async () => {
+    setBusy(true);
+    setMsg("");
+    try {
+      const res = await callCreatePortalSession();
+      window.location.href = res.url;
+    } catch (e) {
+      setMsg(e.message || "Non è stato possibile aprire la gestione abbonamento.");
+      setBusy(false);
+    }
+  };
+  const verify = async () => {
+    try {
+      await sendEmailVerification(auth.currentUser);
+      setMsg("Ti abbiamo inviato un'email di verifica. Dopo averla confermata, esci e rientra.");
+    } catch (e) {
+      setMsg("Non è stato possibile inviare l'email di verifica. Riprova tra poco.");
+    }
+  };
+  const wantsAdmin = ADMIN_EMAILS.includes((user.email || "").toLowerCase());
+
+  const card = { background: "#152e21", border: "1px solid #2c4a37", borderRadius: 14, padding: "18px 20px", marginBottom: 14 };
+  const h = { color: "#8fab9a", fontSize: 11.5, fontWeight: 600, letterSpacing: 0.8, textTransform: "uppercase", marginBottom: 12 };
+  const row = { display: "flex", justifyContent: "space-between", gap: 12, padding: "8px 0", borderBottom: "1px solid #234030", fontSize: 14 };
+  const ghost = { padding: "10px 16px", borderRadius: 9, border: "1px solid #3a5c46", background: "transparent", color: "#cfe0d4", fontWeight: 600, fontSize: 13.5 };
+
+  return (
+    <div className="cs-container" style={{ maxWidth: 720, margin: "0 auto", padding: "28px 20px 60px" }}>
+      <button onClick={onBack} style={backBtnStyle}>
+        ← Indietro
+      </button>
+      <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 34, color: "#f5f3ee", margin: "14px 0 20px" }}>
+        IL TUO <span style={{ color: "#e8a33d" }}>ACCOUNT</span>
+      </div>
+
+      <div style={card}>
+        <div style={h}>Dati personali</div>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          <div style={{ flex: "1 1 160px" }}>
+            <FieldLabel>Nome</FieldLabel>
+            <Input value={firstName} onChange={setFirstName} />
+          </div>
+          <div style={{ flex: "1 1 160px" }}>
+            <FieldLabel>Cognome</FieldLabel>
+            <Input value={lastName} onChange={setLastName} />
+          </div>
+        </div>
+        <div style={{ ...row, marginTop: 14 }}>
+          <span style={{ color: "#8fab9a" }}>Email</span>
+          <span style={{ color: "#f5f3ee", wordBreak: "break-all", textAlign: "right" }}>{user.email}</span>
+        </div>
+        {profile.sport && (
+          <div style={row}>
+            <span style={{ color: "#8fab9a" }}>Sport</span>
+            <span style={{ color: "#f5f3ee" }}>{SPORT_LABELS[profile.sport]}</span>
+          </div>
+        )}
+        <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 14 }}>
+          <button onClick={saveProfile} disabled={!dirty || !firstName.trim()} style={{ padding: "10px 18px", borderRadius: 9, border: "none", background: dirty && firstName.trim() ? "#e8a33d" : "#3a5c46", color: "#152e21", fontWeight: 700, fontSize: 13.5 }}>
+            Salva
+          </button>
+          {saved && <span style={{ color: "#8fd6a8", fontSize: 13 }}>Salvato</span>}
+        </div>
+      </div>
+
+      <div style={card}>
+        <div style={h}>Abbonamento</div>
+        <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+          <div>
+            <div style={{ color: "#f5f3ee", fontWeight: 700, fontSize: 18 }}>{sub.title}</div>
+            <div style={{ color: "#8fab9a", fontSize: 13.5, marginTop: 2 }}>{sub.detail}</div>
+          </div>
+          {sub.days !== null && (
+            <div style={{ textAlign: "right" }}>
+              <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 32, color: "#e8a33d", lineHeight: 1 }}>{sub.days}</div>
+              <div style={{ color: "#8fab9a", fontSize: 12 }}>{sub.days === 1 ? "giorno rimanente" : "giorni rimanenti"}</div>
+            </div>
+          )}
+        </div>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 16 }}>
+          <button onClick={onOpenPlans} style={{ ...ghost, background: billing.plan === "base" ? "#e8a33d" : "transparent", color: billing.plan === "base" ? "#152e21" : "#cfe0d4", border: billing.plan === "base" ? "none" : ghost.border }}>
+            {billing.plan === "base" ? "Scegli un piano" : "Piani e codici"}
+          </button>
+          {billing.stripeSubscriptionId && billing.subscriptionStatus !== "canceled" && (
+            <button onClick={portal} disabled={busy} style={ghost}>
+              {busy ? "Apro…" : "Gestisci abbonamento"}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {isAdmin && (
+        <div style={card}>
+          <div style={h}>Amministrazione</div>
+          <button onClick={onOpenAdmin} style={ghost}>
+            Codici prepagati
+          </button>
+        </div>
+      )}
+      {wantsAdmin && !isAdmin && (
+        <div style={{ ...card, borderColor: "#5c4426" }}>
+          <div style={h}>Amministrazione</div>
+          <div style={{ color: "#e8c33d", fontSize: 13.5, lineHeight: 1.55, marginBottom: 12 }}>Per usare la schermata admin l'email deve essere verificata.</div>
+          <button onClick={verify} style={ghost}>
+            Invia email di verifica
+          </button>
+        </div>
+      )}
+
+      {msg && <div style={{ color: "#cfe0d4", fontSize: 13.5, marginBottom: 14 }}>{msg}</div>}
+
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "6px 0 26px" }}>
+        <button onClick={onLogout} style={ghost}>
+          Esci
+        </button>
+      </div>
+
+      <div style={{ border: "1px solid #4a2c2c", borderRadius: 14, padding: "18px 20px" }}>
+        <div style={{ ...h, color: "#c1443b" }}>Elimina account</div>
+        <div style={{ color: "#cfe0d4", fontSize: 13.5, lineHeight: 1.6, marginBottom: 14 }}>
+          Cancella per sempre account, squadre, rose e storico. Se hai un abbonamento attivo viene annullato subito. L'operazione non si può annullare.
+        </div>
+        <button onClick={() => setShowDelete(true)} style={{ padding: "10px 16px", borderRadius: 9, border: "1px solid #c1443b", background: "transparent", color: "#e8867a", fontWeight: 700, fontSize: 13.5 }}>
+          Elimina il mio account
         </button>
       </div>
       {showDelete && <DeleteAccountModal paid={billing.plan !== "base"} onClose={() => setShowDelete(false)} onConfirm={onDeleteAccount} />}

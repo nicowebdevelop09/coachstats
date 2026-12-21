@@ -1,9 +1,9 @@
 const { getDb, getAdmin } = require("./_lib/firebaseAdmin");
 const { withHandler } = require("./_lib/withHandler");
-const { ADMIN_EMAILS, CYCLE_DAYS, randomCode } = require("./_lib/plans");
+const { isAdmin, CYCLE_DAYS, randomCode } = require("./_lib/plans");
 
 module.exports = withHandler(async ({ user, body }) => {
-  if (!ADMIN_EMAILS.includes(user.email)) {
+  if (!isAdmin(user)) {
     const err = new Error("Non autorizzato.");
     err.statusCode = 403;
     throw err;

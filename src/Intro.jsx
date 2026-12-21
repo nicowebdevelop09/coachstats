@@ -11,12 +11,15 @@
  * Così la scena è identica in tutti i contesti, si può "scrubbare" a mano (dashboard di anteprima)
  * e il movimento ridotto è banale: basta fermare `t` sul fotogramma finale.
  *
+ * Logo finale: configurabile in src/brand.js ("timer" | "bars" | "original").
+ *
  * Linea del tempo (s):
  *   0.00 – 1.00  CALCIO   il calciatore tira, il pallone disegna un arco luminoso verso l'alto a destra
  *   1.00 – 2.10  BASKET   il cestista salta, prende il pallone al volo e schiaccia; rimbalzo del ferro + onda
  *   2.05 – 3.00  BRAND    tutto converge nell'icona (palla + statistica) e compare "COACH STATS"
  */
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
+import { BRAND } from "./brand";
 
 export const INTRO_DURATION = 3.0;
 export const LOGO_DURATION = 1.2;
@@ -91,7 +94,8 @@ const GROUND = 300;
 const CENTER = [320, 150]; // centro dell'icona finale
 const CROSS = { p0: [172, 289], p1: [300, -40], p2: [490, 118] }; // arco del cross (Bézier quadratica)
 const RIM = { x1: 558, x2: 592, y: 114, cx: 575 };
-const LIMB = { stroke: INK, strokeWidth: 6, strokeLinecap: "round", strokeLinejoin: "round", fill: "none" };
+const LW = 5; // spessore di linea UNICO per figure, canestro e logo
+const LIMB = { stroke: INK, strokeWidth: LW, strokeLinecap: "round", strokeLinejoin: "round", fill: "none" };
 
 const bez = (u) => [
   (1 - u) * (1 - u) * CROSS.p0[0] + 2 * (1 - u) * u * CROSS.p1[0] + u * u * CROSS.p2[0],
@@ -140,7 +144,7 @@ function Footballer({ t }) {
     <g opacity={op}>
       <polyline points={pts(ik(hip, [114, 300], 36, 36, -1))} {...LIMB} />
       <polyline points={pts(ik(hip, foot, 36, 36, -1))} {...LIMB} />
-      <polyline points={pts([hip, sh])} {...LIMB} strokeWidth={7} />
+      <polyline points={pts([hip, sh])} {...LIMB} />
       <polyline points={pts(ik(sh, handBack, 24, 24, 1))} {...LIMB} />
       <polyline points={pts(ik(sh, handFront, 24, 24, 1))} {...LIMB} />
       <circle cx={sh[0] + 2 + lean * 0.3} cy={176} r={11} fill={INK} />
@@ -153,10 +157,12 @@ function Baller({ t, ball }) {
   const hx = kf(t, [[0.45, 462], [1.0, 468], [1.3, 484], [1.55, 536], [1.9, 556], [2.3, 556]]);
   const hy = kf(t, [[0.45, 236], [0.82, 236], [0.95, 247], [1.3, 188], [1.56, 160], [1.86, 214], [2.0, 236], [2.12, 243], [2.3, 236]]);
   const hip = [hx, hy];
-  const sh = [hx + 3, hy - 46];
+  // anticipation: a mezz'aria, poco prima della presa, il corpo si raccoglie (busto indietro, gambe su)
+  const coil = Math.sin(seg(t, 1.1, 1.3) * Math.PI);
+  const sh = [hx + 3 - coil * 5, hy - 46 + coil * 2];
   const air = smoothAir(t);
-  const footL = [lerp(hx - 10, hx - 14, air), lerp(GROUND, hy + 46, air)];
-  const footR = [lerp(hx + 12, hx + 14, air), lerp(GROUND, hy + 32, air)];
+  const footL = [lerp(hx - 10, hx - 14, air), lerp(GROUND, hy + 46 - coil * 8, air)];
+  const footR = [lerp(hx + 12, hx + 14, air), lerp(GROUND, hy + 32 - coil * 8, air)];
   // mani: posizione di attesa -> seguono il pallone (presa e schiacciata) -> tornano giù
   const ready = [[sh[0] + 6, sh[1] - 22], [sh[0] + 22, sh[1] - 16]];
   const hang = [[sh[0] - 12, sh[1] + 30], [sh[0] + 10, sh[1] + 32]];
@@ -172,7 +178,7 @@ function Baller({ t, ball }) {
     <g opacity={op}>
       <polyline points={pts(ik(hip, footL, 36, 36, -1))} {...LIMB} />
       <polyline points={pts(ik(hip, footR, 36, 36, -1))} {...LIMB} />
-      <polyline points={pts([hip, sh])} {...LIMB} strokeWidth={7} />
+      <polyline points={pts([hip, sh])} {...LIMB} />
       <polyline points={pts(ik(sh, hands[0], 24, 24, -1))} {...LIMB} />
       <polyline points={pts(ik(sh, hands[1], 24, 24, 1))} {...LIMB} />
       <circle cx={sh[0] + 2} cy={sh[1] - 19} r={11} fill={INK} />
@@ -189,9 +195,9 @@ function Hoop({ t }) {
   const y = RIM.y;
   return (
     <g opacity={op}>
-      <line x1={598} y1={74} x2={598} y2={136} stroke={INK} strokeWidth={5} strokeLinecap="round" />
+      <line x1={598} y1={74} x2={598} y2={136} stroke={INK} strokeWidth={LW} strokeLinecap="round" />
       <g transform={`translate(0 ${bounce.toFixed(2)})`}>
-        <line x1={RIM.x1} y1={RIM.y} x2={598} y2={RIM.y} stroke={ACCENT} strokeWidth={4} strokeLinecap="round" />
+        <line x1={RIM.x1} y1={RIM.y} x2={598} y2={RIM.y} stroke={ACCENT} strokeWidth={LW - 1} strokeLinecap="round" />
         <path d={`M${RIM.x1 + 2},${y + 2} L${RIM.x1 + 10},${y + 28} M${RIM.x1 + 12},${y + 2} L${RIM.x1 + 18},${y + 28} M${RIM.x1 + 22},${y + 2} L${RIM.x1 + 22},${y + 28} M${RIM.x2 - 2},${y + 2} L${RIM.x2 - 8},${y + 28} M${RIM.x1 + 10},${y + 28} L${RIM.x2 - 8},${y + 28}`} stroke={INK} strokeWidth={1.6} fill="none" opacity={0.7} strokeLinecap="round" />
       </g>
     </g>
@@ -228,13 +234,50 @@ function Trail({ t }) {
   );
 }
 
-function Ball({ t }) {
+function Ticks({ t }) {
+  // 3 micro-tacche discrete lungo l'arco: compaiono al passaggio del pallone e svaniscono con la scia
+  const fade = seg(t, 0.3, 0.38) * (1 - seg(t, 1.9, 2.45));
+  if (fade <= 0) return null;
+  return (
+    <g stroke={ACCENT} strokeWidth={2} strokeLinecap="round" opacity={0.8 * fade}>
+      {[0.28, 0.5, 0.72].map((u) => {
+        const shown = seg(t, 0.3 + u * 1.0, 0.3 + u * 1.0 + 0.08);
+        if (shown <= 0) return null;
+        const a = bez(u - 0.01);
+        const b = bez(u + 0.01);
+        const dx = b[0] - a[0];
+        const dy = b[1] - a[1];
+        const d = Math.hypot(dx, dy);
+        const nx = -dy / d;
+        const ny = dx / d;
+        const c = bez(u);
+        return <line key={u} x1={c[0] - nx * 7} y1={c[1] - ny * 7} x2={c[0] + nx * 7} y2={c[1] + ny * 7} opacity={shown} />;
+      })}
+    </g>
+  );
+}
+
+function Grid({ t }) {
+  // griglia tecnica quasi impercettibile
+  const op = seg(t, 0, 0.4) * 0.05 * (1 - seg(t, 2.2, 2.6));
+  const v = [];
+  for (let x = 0; x <= W; x += 40) v.push(<line key={`v${x}`} x1={x} y1={0} x2={x} y2={H} />);
+  for (let y = 0; y <= H; y += 40) v.push(<line key={`h${y}`} x1={0} y1={y} x2={W} y2={y} />);
+  return (
+    <g stroke={INK} strokeWidth={1} opacity={op}>
+      {v}
+    </g>
+  );
+}
+
+function Ball({ t, logo }) {
   const b = ballAt(t);
   const toDot = easeInOut(seg(t, 2.05, 2.6));
-  const dot = [CENTER[0] + 18, CENTER[1] - 28];
+  const d = DOT[logo];
+  const dot = d ? [CENTER[0] + d[0], CENTER[1] + d[1]] : [CENTER[0], CENTER[1]];
   const x = lerp(b.pos[0], dot[0], toDot);
   const y = lerp(b.pos[1], dot[1], toDot);
-  const r = lerp(9, 5.5, toDot);
+  const r = lerp(9, d ? 5.5 : 0, toDot);
   const op = seg(t, 0, 0.1);
   return (
     <g transform={`translate(${x.toFixed(2)} ${y.toFixed(2)}) rotate(${(b.spin * (1 - toDot)).toFixed(1)})`} opacity={op}>
@@ -244,31 +287,50 @@ function Ball({ t }) {
   );
 }
 
-/* ---------------- icona del brand: palla + statistica ---------------- */
-// coordinate locali centrate su (0,0): anello (palla) + tre barre crescenti + punto (il pallone) in cima.
-// ring / bars[3] / dot sono avanzamenti 0..1 (così l'icona si anima identica in scena e nell'header).
-export function BrandMark({ ring = 1, bars = [1, 1, 1], dot = 0 }) {
-  const heights = [14, 26, 40];
+/* ---------------- icona del brand ----------------
+ * Coordinate locali centrate su (0,0). ring / bars[3] / dot sono avanzamenti 0..1, così l'icona si
+ * anima identica in scena e nell'header. Tre varianti (vedi src/brand.js): "timer", "bars", "original".
+ */
+const DOT = { timer: [15, -20], bars: [18, -28], original: null }; // dove "atterra" il pallone nell'icona
+const BARS = { timer: { xs: [-15, 0, 15], base: 24, hs: [11, 21, 32], w: 8 }, bars: { xs: [-18, 0, 18], base: 22, hs: [14, 26, 40], w: 9 } };
+
+export function BrandMark({ variant = BRAND.logo, ring = 1, bars = [1, 1, 1], dot = 0 }) {
+  if (variant === "original") {
+    const o = easeOut(clamp(ring));
+    return <image href="/logo.png" x={-46} y={-46} width={92} height={92} opacity={o} transform={`scale(${lerp(0.85, 1, o)})`} />;
+  }
+  const g = BARS[variant] || BARS.timer;
+  const timer = variant !== "bars";
+  const cy = timer ? 6 : 0;
+  const r = timer ? 38 : 44;
+  const d = DOT[variant] || DOT.timer;
   return (
     <g>
-      <circle r={44} fill="none" stroke={INK} strokeWidth={4} strokeLinecap="round" pathLength={100} strokeDasharray="100 100" strokeDashoffset={100 * (1 - ring)} transform="rotate(-90)" />
-      {heights.map((h, i) => {
+      <circle cx={0} cy={0} r={r} fill="none" stroke={INK} strokeWidth={LW} strokeLinecap="round" pathLength={100} strokeDasharray="100 100" strokeDashoffset={100 * (1 - ring)} transform={`translate(0 ${cy}) rotate(-90)`} />
+      {timer && (
+        <g stroke={INK} strokeWidth={LW} strokeLinecap="round" opacity={clamp(ring * 2)}>
+          <line x1={0} y1={-32} x2={0} y2={-40} />
+          <line x1={-8} y1={-44} x2={8} y2={-44} />
+          <line x1={27} y1={-21} x2={33} y2={-27} />
+        </g>
+      )}
+      {g.hs.map((h, i) => {
         const hh = h * bars[i];
-        return hh > 0.2 ? <rect key={i} x={-18 + i * 18 - 4.5} y={22 - hh} width={9} height={hh} rx={2.5} fill={INK} /> : null;
+        return hh > 0.2 ? <rect key={i} x={g.xs[i] - g.w / 2} y={g.base - hh} width={g.w} height={hh} rx={2.5} fill={INK} /> : null;
       })}
-      {dot > 0 && <circle cx={18} cy={-28} r={5.5 * dot} fill={ACCENT} />}
+      {dot > 0 && <circle cx={d[0]} cy={d[1]} r={5.5 * dot} fill={ACCENT} />}
     </g>
   );
 }
 
-function Brand({ t }) {
+function Brand({ t, logo }) {
   const ring = easeInOut(seg(t, 2.15, 2.7));
   const bars = [0, 1, 2].map((i) => easeOutBack(seg(t, 2.35 + i * 0.09, 2.75 + i * 0.09)));
   const tp = easeOut(seg(t, 2.55, 3.0));
   return (
     <g>
       <g transform={`translate(${CENTER[0]} ${CENTER[1]})`}>
-        <BrandMark ring={ring} bars={bars} dot={0} />
+        <BrandMark variant={logo} ring={ring} bars={bars} dot={0} />
       </g>
       <text x={W / 2} y={252 + (1 - tp) * 10} textAnchor="middle" fontFamily={FONT} fontSize={40} letterSpacing={3} opacity={tp}>
         <tspan fill={INK}>COACH </tspan>
@@ -279,7 +341,7 @@ function Brand({ t }) {
 }
 
 /* ---------------- scena completa ---------------- */
-export function Scene({ t }) {
+export function Scene({ t, logo = BRAND.logo }) {
   const ball = ballAt(t);
   const p = easeInOut(seg(t, 2.05, 2.55));
   const s = lerp(1, 0.18, p); // gli elementi si raccolgono verso il centro dell'icona
@@ -287,16 +349,18 @@ export function Scene({ t }) {
   return (
     <svg viewBox={`0 0 ${W} ${H}`} width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Coach Stats" style={{ display: "block" }}>
       <rect width={W} height={H} fill={BG} />
+      <Grid t={t} />
       <g transform={`translate(${CENTER[0]} ${CENTER[1]}) scale(${s.toFixed(3)}) translate(${-CENTER[0]} ${-CENTER[1]})`}>
         <line x1={60} y1={GROUND} x2={600} y2={GROUND} stroke={DIM} strokeWidth={1.5} opacity={groundOp} />
         <Trail t={t} />
+        <Ticks t={t} />
         <Hoop t={t} />
         <Footballer t={t} />
         <Baller t={t} ball={ball} />
         <Shockwave t={t} />
       </g>
-      <Ball t={t} />
-      <Brand t={t} />
+      <Ball t={t} logo={logo} />
+      <Brand t={t} logo={logo} />
     </svg>
   );
 }
@@ -344,7 +408,7 @@ function useClock(duration, runKey, freezeAt) {
  * freezeAt  ferma la scena a un istante (dashboard / test)
  * reduced   forza il movimento ridotto (dashboard); di default segue le impostazioni del sistema
  */
-export function IntroOverlay({ variant = "intro", onDone, ready = true, inline = false, runKey = 0, freezeAt, reduced }) {
+export function IntroOverlay({ variant = "intro", onDone, ready = true, inline = false, runKey = 0, freezeAt, reduced, logo }) {
   const rm = useReducedMotion(reduced);
   const frozen = freezeAt != null ? freezeAt : rm ? INTRO_DURATION : undefined;
   const t = useClock(INTRO_DURATION, runKey, frozen);
@@ -375,7 +439,7 @@ export function IntroOverlay({ variant = "intro", onDone, ready = true, inline =
   return (
     <div style={style} onClick={() => !inline && setSkipped(true)} role="presentation" data-variant={variant}>
       <div style={{ width: "100%", maxWidth: inline ? "none" : 960, aspectRatio: inline ? undefined : `${W} / ${H}`, height: inline ? "100%" : undefined }}>
-        <Scene t={skipped ? INTRO_DURATION : t} />
+        <Scene t={skipped ? INTRO_DURATION : t} logo={logo} />
       </div>
     </div>
   );
@@ -385,7 +449,7 @@ export function IntroOverlay({ variant = "intro", onDone, ready = true, inline =
  * Si anima UNA volta (1,2 s) al caricamento e di nuovo solo se l'utente ci passa sopra / lo tocca.
  * Con movimento ridotto resta fermo sul disegno finale. Nessun loop.
  */
-export function BrandLogo({ size = 32, replayKey = 0, reduced, showName = true }) {
+export function BrandLogo({ size = 32, replayKey = 0, reduced, showName = true, logo = BRAND.logo }) {
   const rm = useReducedMotion(reduced);
   const [hover, setHover] = useState(0);
   const t = useClock(LOGO_DURATION, `${replayKey}:${hover}`, rm ? LOGO_DURATION : undefined);
@@ -394,8 +458,8 @@ export function BrandLogo({ size = 32, replayKey = 0, reduced, showName = true }
   const dot = easeOutBack(seg(t, 0.75, 1.0));
   return (
     <span onMouseEnter={() => !rm && t >= LOGO_DURATION && setHover((h) => h + 1)} onClick={() => !rm && t >= LOGO_DURATION && setHover((h) => h + 1)} style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
-      <svg viewBox="-50 -50 100 100" width={size} height={size} aria-hidden="true" style={{ display: "block", flexShrink: 0 }}>
-        <BrandMark ring={ring} bars={bars} dot={dot} />
+      <svg viewBox="-50 -52 100 104" width={size} height={size} aria-hidden="true" style={{ display: "block", flexShrink: 0 }}>
+        <BrandMark variant={logo} ring={ring} bars={bars} dot={logo === "original" ? 0 : dot} />
       </svg>
       {showName && (
         <span style={{ fontFamily: FONT, fontSize: Math.round(size * 0.66), letterSpacing: 1, color: INK, lineHeight: 1, whiteSpace: "nowrap" }}>
