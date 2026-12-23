@@ -7,6 +7,9 @@
 //  "bars"      anello (palla) + barre: il più essenziale, ma perde il riferimento al cronometro.
 //  "original"  il logo originale (public/logo.png, 256 px): fedele all'icona dell'app, ma è un'immagine
 //              a colori piena (blu) che stona sul fondo #090D16 e resta poco leggibile sotto i 40 px.
+// Link pubblico all'ultimo APK (release "latest" creata da build-apk.yml; richiede repo pubblico).
+export const APK_URL = "https://github.com/nicowebdevelop09/coachstats/releases/latest/download/CoachStats.apk";
+
 export const BRAND = { logo: "timer" };
 
 export const LOGO_OPTIONS = [

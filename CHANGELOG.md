@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.3 — 2026-12-23
+- Repo pubblico: nuova chiave di firma conservata nel secret `ANDROID_KEYSTORE_B64` (la vecchia `coachstats-debug.keystore` va eliminata). Nuova SHA-1: E2:3B:00:70:D0:EC:CE:ED:14:09:A2:DE:56:5F:CD:B6:4A:7F:81:54.
+- "Scarica ultima versione" sul sito e nella scheda Account.
+- `.gitignore`: esclude le chiavi di firma.
+
+## 4.2 — 2026-12-21
+- Fix firma APK: Gradle non usava la chiave del repo ma una generata sul momento, diversa a ogni build (quindi niente aggiornamento sopra l'app installata e accesso Google non riconosciuto). Ora la chiave `coachstats-debug.keystore` è indicata direttamente in `android/app/build.gradle`.
+
+
 ## 4.1 — 2026-12-21
 - APK che si aggiorna sopra se stesso: numero di versione che cresce a ogni commit (prima dipendeva dal `package.json` e poteva restare uguale) e controllo della firma nel build, che fallisce se non è quella attesa (SHA-1 47:D5:31:76:...:7F:70).
 - API: l'indirizzo viene sistemato se scritto male (manca `https://`, slash o `/api` finali) e, se non risponde con JSON, si riprova col dominio di riserva; gli errori dicono quale server è stato contattato.

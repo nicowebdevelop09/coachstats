@@ -14,11 +14,11 @@
       },
       "oauth_client": [
         {
-          "client_id": "273134695977-ujlvjgvj4hn6ueg0ud2fhlktsktdklr6.apps.googleusercontent.com",
+          "client_id": "273134695977-m85vq1pd1ot53bcn7flif53or96t1knn.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
             "package_name": "com.coachstats",
-            "certificate_hash": "47d53176317f92b1350932fa082d8f53a9457f70"
+            "certificate_hash": "e23b0070d0ecceed1409a2de565fcdb64a7f8154"
           }
         },
         {

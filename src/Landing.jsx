@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { LEGAL } from "./legalConfig";
 import { openCookieNotice } from "./Legal";
 import { BrandLogo } from "./Intro";
+import { APK_URL } from "./brand";
 
 const C = {
   bg: "#090D16",
@@ -273,6 +274,9 @@ export default function Landing({ onLogin, onSignup, version }) {
               </button>
               <a href="#schermate" style={{ color: C.text, fontSize: 14.5, textDecoration: "underline", textUnderlineOffset: 4 }}>
                 Guarda l'app
+              </a>
+              <a href={APK_URL} style={{ color: C.text, fontSize: 14.5, textDecoration: "underline", textUnderlineOffset: 4 }}>
+                Scarica l'ultima versione (Android)
               </a>
             </div>
             <div style={{ color: C.muted, fontSize: 13, marginTop: 18 }}>Piano Base gratuito · Dai {LEGAL.minAge} anni · Telefono, tablet e computer</div>
