@@ -1,5 +1,20 @@
 # Changelog
 
+## 4.6 — 2026-12-23
+- Pagina 404 personalizzata (`public/404.html`); tolto da `firebase.json` il reindirizzamento di tutti gli indirizzi alla home.
+- Telefono: zoom bloccato, niente scorrimento laterale, header che entra negli schermi piccoli, banner cookie più compatto, tabella cookie leggibile.
+
+
+## 4.5 — 2026-12-23
+- Calcio: i tiri sono linee dal punto toccato alla porta più vicina (verde in porta, bianca gol, rossa fuori, oltre il palo dal lato del tiro).
+- Portiere: parata (verde) e gol subito (bianco) salvano il punto del tiro e si vedono tratteggiati; compaiono anche nell'export Excel. Le parate registrate prima non hanno il punto e non vengono disegnate.
+
+
+## 4.4 — 2026-12-23
+- Home più semplice: "Scarica l'app Android" è il pulsante principale (anche in alto), tre punti "Prima / Durante / Dopo", tolta la sezione con le schermate.
+- Fix struttura: `auth.js` e `plans.js` vanno in `api/_lib/` (erano finiti in `api/`, rompendo pagamenti e codici prepagati).
+
+
 ## 4.3 — 2026-12-23
 - Repo pubblico: nuova chiave di firma conservata nel secret `ANDROID_KEYSTORE_B64` (la vecchia `coachstats-debug.keystore` va eliminata). Nuova SHA-1: E2:3B:00:70:D0:EC:CE:ED:14:09:A2:DE:56:5F:CD:B6:4A:7F:81:54.
 - "Scarica ultima versione" sul sito e nella scheda Account.

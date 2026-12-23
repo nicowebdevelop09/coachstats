@@ -2,7 +2,7 @@
 <html lang="it">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
     <title>Coach Stats – statistiche di gara per allenatori di calcio e basket</title>
     <meta name="description" content="Coach Stats raccoglie e analizza i dati di gara di calcio e basket: tiri, cambi, minuti e cartellini, con il report di ogni giocatore a fine partita." />
     <meta name="theme-color" content="#090D16" />
@@ -29,7 +29,28 @@
 
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Coach Stats" />
-  <style>*,*::before,*::after{box-sizing:border-box}</style>
+  <style>
+      *,*::before,*::after{box-sizing:border-box}
+      /* telefono: niente zoom né scorrimento laterale, testi alla dimensione prevista */
+      html{-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:pan-x pan-y}
+      body{margin:0;overflow-x:clip;overscroll-behavior-x:none}
+      img,svg{max-width:100%}
+      button,a{-webkit-tap-highlight-color:transparent}
+      @media (max-width:860px){ input,select,textarea{font-size:16px !important} }
+      @media (max-width:600px){
+        .cs-cookie{padding-top:10px !important}
+        .cs-cookie p{font-size:12px !important;flex-basis:200px !important}
+        .lg table{min-width:0 !important}
+        .lg thead{display:none}
+        .lg tr{display:block;padding:8px 0;border-bottom:1px solid #2c4a37}
+        .lg td{display:block;border:0 !important;padding:2px 0 !important}
+        .lg td:first-child{font-weight:700;color:#f5f3ee}
+      }
+    </style>
+    <script>
+      // iOS ignora user-scalable: blocca il pizzico per ingrandire
+      document.addEventListener("gesturestart", function (e) { e.preventDefault(); }, { passive: false });
+    </script>
   </head>
   <body style="background:#090D16">
     <div id="root"></div>

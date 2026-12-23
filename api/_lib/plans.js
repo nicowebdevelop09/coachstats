@@ -2,18 +2,32 @@ const EXPORTS_PER_MONTH = { base: 0, pro: 2, premium: Infinity };
 const TEAM_LIMIT = { base: 1, pro: 3, premium: Infinity };
 const CYCLE_DAYS = { monthly: 30, annual: 365 };
 
-// Solo queste email possono generare codici prepagati.
+// Solo queste email possono generare codici prepagati (variabile ADMIN_EMAILS su Vercel;
+// se manca vale l'indirizzo qui sotto, lo stesso che il client usa per mostrare la schermata admin).
 const ADMIN_EMAILS = (process.env.ADMIN_EMAILS || "nico.webdevelop@gmail.com")
   .split(",")
-  .map((s) => s.trim())
+  .map((s) => s.trim().toLowerCase())
   .filter(Boolean);
 
+// Admin = email nell'elenco E email verificata (gli account Google lo sono sempre).
+// Senza la verifica, chiunque potrebbe registrarsi con quell'indirizzo e diventare admin.
+function isAdmin(user) {
+  return !!user && !!user.email && user.emailVerified === true && ADMIN_EMAILS.includes(user.email.toLowerCase());
+}
+
+// Dominio dell'app per i ritorni da Stripe (mai localhost, mai l'origine "https://localhost" dell'APK).
+function appUrl() {
+  return (process.env.APP_URL || "https://coachstats-2026.web.app").replace(/\/+$/, "");
+}
+
+// Price ID Stripe: le variabili su Vercel hanno la precedenza; altrimenti valgono gli stessi ID
+// che l'app invia (STRIPE_PRICES in src/App.jsx), così non serve tenerli allineati a mano.
 function priceMap() {
   return {
-    [process.env.PRICE_PRO_MONTHLY]: { plan: "pro", cycle: "monthly" },
-    [process.env.PRICE_PRO_ANNUAL]: { plan: "pro", cycle: "annual" },
-    [process.env.PRICE_PREMIUM_MONTHLY]: { plan: "premium", cycle: "monthly" },
-    [process.env.PRICE_PREMIUM_ANNUAL]: { plan: "premium", cycle: "annual" },
+    [process.env.PRICE_PRO_MONTHLY || "price_1TxQNsErElQlkh6NV92kDlH8"]: { plan: "pro", cycle: "monthly" },
+    [process.env.PRICE_PRO_ANNUAL || "price_1TxQNsErElQlkh6NYFPywWZl"]: { plan: "pro", cycle: "annual" },
+    [process.env.PRICE_PREMIUM_MONTHLY || "price_1TxQKkErElQlkh6Nq73rqFH3"]: { plan: "premium", cycle: "monthly" },
+    [process.env.PRICE_PREMIUM_ANNUAL || "price_1TxQSHErElQlkh6NtsTGvuxA"]: { plan: "premium", cycle: "annual" },
   };
 }
 
@@ -44,4 +58,4 @@ function randomCode() {
   return "CS-" + s;
 }
 
-module.exports = { EXPORTS_PER_MONTH, TEAM_LIMIT, CYCLE_DAYS, ADMIN_EMAILS, priceMap, currentMonthKey, effectivePlan, randomCode };
+module.exports = { EXPORTS_PER_MONTH, TEAM_LIMIT, CYCLE_DAYS, ADMIN_EMAILS, isAdmin, appUrl, priceMap, currentMonthKey, effectivePlan, randomCode };

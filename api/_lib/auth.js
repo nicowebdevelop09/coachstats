@@ -14,7 +14,7 @@ async function requireAuth(req) {
   const idToken = header.slice("Bearer ".length).trim();
   try {
     const decoded = await getAdmin().auth().verifyIdToken(idToken);
-    return { uid: decoded.uid, email: decoded.email };
+    return { uid: decoded.uid, email: decoded.email, emailVerified: decoded.email_verified === true };
   } catch (e) {
     const err = new Error("Sessione non valida o scaduta.");
     err.statusCode = 401;

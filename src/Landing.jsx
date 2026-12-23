@@ -28,12 +28,9 @@ const PLANS = [
 ];
 
 const FEATURES = [
-  ["Partita in tempo reale", "Cronometro per tempo o quarto, punteggio e minuti giocati di ogni giocatore, aggiornati mentre si gioca."],
-  ["Tiri sul campo", "Tocchi il campo per segnare dove nasce ogni tiro. Nel basket canestri da 2, da 3 e tiri liberi."],
-  ["Cambi e cartellini", "Sostituzioni tra campo e panchina, ammonizioni ed espulsioni, tutto nel registro eventi."],
-  ["Annulla e ripeti", "Hai toccato il pulsante sbagliato? Annulli l'ultimo evento senza perdere il filo."],
-  ["Squadre e rose", "Calcio o basket, giocatori con numero e ruolo, titolari, panchina e assenti."],
-  ["Storico ed Excel", "Ogni partita finita resta nello storico. Esporti il report in Excel per lo staff."],
+  ["Prima", "Crei la squadra, inserisci i giocatori e scegli chi è titolare."],
+  ["Durante", "Segni tiri, cambi e cartellini con un tocco, mentre il cronometro va."],
+  ["Dopo", "Rivedi i numeri di ogni giocatore ed esporti il report in Excel."],
 ];
 
 const FAQ = [
@@ -88,45 +85,6 @@ const mTitle = { fontFamily: anton, fontSize: 17, color: C.white, letterSpacing:
 const mCard = { background: C.card, border: `1px solid ${C.line}`, borderRadius: 9, padding: "8px 9px" };
 const mBtn = (bg, color = "#0f2318") => ({ background: bg, color, borderRadius: 6, padding: "4px 7px", fontSize: 9, fontWeight: 700, border: bg === "transparent" ? `1px solid ${C.line}` : "none" });
 
-function MockTeams() {
-  const teams = [
-    { icon: "AR", name: "ASD Rovereto", meta: "Serie D · 18 giocatori" },
-    { icon: "BL", name: "Basket Lomazzo U16", meta: "Under 16 · 12 giocatori" },
-  ];
-  return (
-    <div style={{ padding: "26px 12px 12px", fontFamily: "'Inter', sans-serif" }}>
-      <div style={mTitle}>
-        LE MIE <span style={{ color: C.amber }}>SQUADRE</span>
-      </div>
-      <div style={{ display: "flex", gap: 6, margin: "10px 0" }}>
-        {[["2", "Squadre"], ["30", "Giocatori"], ["14", "Partite"]].map(([n, l]) => (
-          <div key={l} style={{ ...mCard, flex: 1, textAlign: "center", padding: "6px 2px" }}>
-            <div style={{ fontFamily: anton, fontSize: 16, color: C.amber }}>{n}</div>
-            <div style={{ fontSize: 8.5, color: C.muted }}>{l}</div>
-          </div>
-        ))}
-      </div>
-      {teams.map((t) => (
-        <div key={t.name} style={{ ...mCard, marginBottom: 8 }}>
-          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            <div style={{ fontFamily: anton, fontSize: 13, color: C.amber, width: 26 }}>{t.icon}</div>
-            <div>
-              <div style={{ color: C.white, fontSize: 11.5, fontWeight: 700 }}>{t.name}</div>
-              <div style={{ color: C.muted, fontSize: 9 }}>{t.meta}</div>
-            </div>
-          </div>
-          <div style={{ display: "flex", gap: 5, marginTop: 8 }}>
-            <span style={mBtn(C.green)}>Inizia partita</span>
-            <span style={mBtn("transparent", C.text)}>Storico</span>
-            <span style={mBtn(C.amber)}>Rosa</span>
-          </div>
-        </div>
-      ))}
-      <div style={{ border: `1px dashed ${C.line}`, borderRadius: 9, padding: 9, textAlign: "center", color: C.text, fontSize: 10 }}>+ Nuova squadra</div>
-    </div>
-  );
-}
-
 function MockMatch() {
   const dots = [
     [30, 30, C.green, "★"], [55, 44, C.green, "▲"], [70, 25, C.red, "▲"], [42, 62, C.green, "▲"], [62, 68, C.red, "▲"],
@@ -162,52 +120,6 @@ function MockMatch() {
   );
 }
 
-function MockRoster() {
-  const rows = [["1", "Neri", "Portiere", "Titolare"], ["4", "Verdi", "Difensore", "Titolare"], ["7", "Rossi", "Centrocampista", "Titolare"], ["9", "Bianchi", "Attaccante", "Panchina"], ["11", "Gallo", "Attaccante", "Assente"]];
-  const col = { Titolare: C.green, Panchina: C.amber, Assente: C.red };
-  return (
-    <div style={{ padding: "26px 12px 12px", fontFamily: "'Inter', sans-serif" }}>
-      <div style={mTitle}>
-        LA <span style={{ color: C.amber }}>ROSA</span>
-      </div>
-      <div style={{ color: C.muted, fontSize: 9, margin: "2px 0 10px" }}>ASD Rovereto · Imposta la partita</div>
-      {rows.map(([n, p, r, s]) => (
-        <div key={p} style={{ ...mCard, display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
-          <span style={{ fontFamily: anton, color: C.amber, fontSize: 15, width: 18 }}>{n}</span>
-          <div style={{ flex: 1 }}>
-            <div style={{ color: C.white, fontSize: 11, fontWeight: 700 }}>{p}</div>
-            <div style={{ color: C.muted, fontSize: 8.5 }}>{r}</div>
-          </div>
-          <span style={{ fontSize: 8.5, fontWeight: 700, color: col[s], border: `1px solid ${col[s]}`, borderRadius: 5, padding: "2px 5px" }}>{s}</span>
-        </div>
-      ))}
-      <div style={{ ...mBtn(C.green), textAlign: "center", padding: "9px 0", fontSize: 11, marginTop: 8, borderRadius: 8 }}>Inizia partita</div>
-    </div>
-  );
-}
-
-function MockHistory() {
-  const rows = [["14 dic", "Castello", "3 – 1", C.green], ["7 dic", "Pro Lario", "0 – 0", C.amber], ["30 nov", "Olimpia", "1 – 2", C.red], ["23 nov", "Real Monte", "2 – 0", C.green]];
-  return (
-    <div style={{ padding: "26px 12px 12px", fontFamily: "'Inter', sans-serif" }}>
-      <div style={mTitle}>
-        STORICO <span style={{ color: C.amber }}>PARTITE</span>
-      </div>
-      <div style={{ color: C.muted, fontSize: 9, margin: "2px 0 10px" }}>ASD Rovereto</div>
-      {rows.map(([d, o, s, c]) => (
-        <div key={d} style={{ ...mCard, display: "flex", alignItems: "center", gap: 8, marginBottom: 6, borderLeft: `3px solid ${c}` }}>
-          <div style={{ flex: 1 }}>
-            <div style={{ color: C.white, fontSize: 11, fontWeight: 700 }}>vs {o}</div>
-            <div style={{ color: C.muted, fontSize: 8.5 }}>{d}</div>
-          </div>
-          <span style={{ fontFamily: anton, color: C.white, fontSize: 15 }}>{s}</span>
-        </div>
-      ))}
-      <div style={{ ...mBtn(C.amber), textAlign: "center", padding: "9px 0", fontSize: 11, marginTop: 8, borderRadius: 8 }}>Esporta in Excel</div>
-    </div>
-  );
-}
-
 /* ---------- pagina ---------- */
 export default function Landing({ onLogin, onSignup, version }) {
   const wrap = { maxWidth: 1040, margin: "0 auto", padding: "0 24px" };
@@ -220,16 +132,21 @@ export default function Landing({ onLogin, onSignup, version }) {
     <div style={{ background: C.bg, color: C.text, fontFamily: "'Inter', sans-serif", minHeight: "100dvh" }}>
       <style>{`
         html { scroll-behavior: smooth; scroll-padding-top: 70px; }
+        .lp-nav { display: flex; }
         .lp-nav a { color: ${C.text}; text-decoration: none; font-size: 14px; padding: 8px 12px; }
         .lp-nav a:hover { color: ${C.white}; }
         .lp-hero { display: grid; gap: 56px; grid-template-columns: 1.15fr .85fr; align-items: center; }
-        .lp-rows { display: grid; grid-template-columns: 1fr 1fr; column-gap: 64px; }
+        .lp-rows { display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 40px; }
         .lp-phones { display: grid; gap: 40px 24px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); justify-items: center; }
         .lp-plans { display: grid; gap: 0 40px; grid-template-columns: repeat(3, 1fr); }
         .lp-foot a { color: ${C.muted}; text-decoration: none; font-size: 13.5px; }
         .lp-foot a:hover { color: ${C.white}; }
         details > summary { list-style: none; cursor: pointer; }
         details > summary::-webkit-details-marker { display: none; }
+        @media (max-width: 420px) {
+          header > div { padding-left: 14px !important; padding-right: 14px !important; gap: 4px !important; }
+          header button, header a[href*="releases"] { font-size: 13px !important; padding-left: 8px !important; padding-right: 8px !important; }
+        }
         @media (max-width: 860px) {
           .lp-nav { display: none; }
           .lp-hero { grid-template-columns: 1fr; gap: 40px; }
@@ -244,18 +161,17 @@ export default function Landing({ onLogin, onSignup, version }) {
           <a href="#" aria-label="Coach Stats" style={{ textDecoration: "none", marginRight: "auto" }}>
             <BrandLogo size={30} />
           </a>
-          <nav className="lp-nav" style={{ display: "flex" }}>
+          <nav className="lp-nav">
             <a href="#funzioni">Funzioni</a>
-            <a href="#schermate">L'app</a>
             <a href="#piani">Piani</a>
             <a href="#faq">Domande</a>
           </nav>
           <button onClick={onLogin} style={text}>
             Accedi
           </button>
-          <button onClick={onSignup} style={{ ...primary, padding: "9px 16px", fontSize: 14 }}>
-            Inizia gratis
-          </button>
+          <a href={APK_URL} style={{ ...primary, padding: "9px 16px", fontSize: 14, textDecoration: "none", whiteSpace: "nowrap" }}>
+            Scarica app
+          </a>
         </div>
       </header>
 
@@ -268,18 +184,15 @@ export default function Landing({ onLogin, onSignup, version }) {
             <p style={{ fontSize: 17.5, lineHeight: 1.65, color: C.text, maxWidth: 480, margin: "0 0 32px" }}>
               Coach Stats raccoglie i dati di gara di calcio e basket: tiri, cambi, minuti e cartellini. A fine partita il report di ogni giocatore è già pronto.
             </p>
-            <div style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" }}>
-              <button onClick={onSignup} style={primary}>
-                Crea l'account gratuito
+            <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+              <a href={APK_URL} style={{ ...primary, fontSize: 17, padding: "17px 30px", textDecoration: "none", textAlign: "center" }}>
+                Scarica l'app Android
+              </a>
+              <button onClick={onSignup} style={{ ...primary, background: "transparent", color: C.white, border: `1px solid ${C.line}` }}>
+                Usa dal browser
               </button>
-              <a href="#schermate" style={{ color: C.text, fontSize: 14.5, textDecoration: "underline", textUnderlineOffset: 4 }}>
-                Guarda l'app
-              </a>
-              <a href={APK_URL} style={{ color: C.text, fontSize: 14.5, textDecoration: "underline", textUnderlineOffset: 4 }}>
-                Scarica l'ultima versione (Android)
-              </a>
             </div>
-            <div style={{ color: C.muted, fontSize: 13, marginTop: 18 }}>Piano Base gratuito · Dai {LEGAL.minAge} anni · Telefono, tablet e computer</div>
+            <div style={{ color: C.muted, fontSize: 13, marginTop: 16 }}>Gratis per iniziare · Ultima versione {version} · Dai {LEGAL.minAge} anni</div>
           </div>
           <div className="lp-hero-phone">
             <Phone name="partita" label="">
@@ -290,7 +203,7 @@ export default function Landing({ onLogin, onSignup, version }) {
       </section>
 
       <section id="funzioni" style={{ ...sec, borderTop: `1px solid ${C.line}` }}>
-        <h2 style={h2}>Cosa registri durante la partita</h2>
+        <h2 style={h2}>Come si usa</h2>
         <div className="lp-rows">
           {FEATURES.map(([t, d]) => (
             <div key={t} style={{ padding: "20px 0", borderTop: `1px solid ${C.line}` }}>
@@ -298,21 +211,6 @@ export default function Landing({ onLogin, onSignup, version }) {
               <div style={{ fontSize: 14.5, lineHeight: 1.65, color: C.text }}>{d}</div>
             </div>
           ))}
-        </div>
-      </section>
-
-      <section id="schermate" style={{ ...sec, borderTop: `1px solid ${C.line}` }}>
-        <h2 style={h2}>L'app</h2>
-        <div className="lp-phones">
-          <Phone name="squadre" label="Le tue squadre">
-            <MockTeams />
-          </Phone>
-          <Phone name="partita" label="La partita">
-            <MockMatch />
-          </Phone>
-          <Phone name="storico" label="Storico ed export">
-            <MockHistory />
-          </Phone>
         </div>
       </section>
 

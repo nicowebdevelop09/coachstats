@@ -80,7 +80,7 @@ const SPORTS = {
     shotTypes: [
       { id: "WIDE", label: "Fuori", symbol: "▲", color: "#c1443b", made: false, eventLabel: "Tiro Fuori" },
       { id: "ON_TARGET", label: "In porta", symbol: "▲", color: "#3fae68", made: true, eventLabel: "Tiro in Porta" },
-      { id: "GOAL", label: "Gol", symbol: "★", color: "#3fae68", made: true, eventLabel: "GOL" },
+      { id: "GOAL", label: "Gol", symbol: "★", color: "#ffffff", made: true, eventLabel: "GOL" },
     ],
     accuracyLabel: "% Tiri in porta",
   },
@@ -274,6 +274,7 @@ function generateReportWorkbook(team, match, players, ourScore) {
   rows.push(["#", "Giocatore", "Esito", "Periodo", "Posizione X (%)", "Posizione Y (%)"]);
   const shotTypeLabel = {};
   (SPORTS[team.sport].shotTypes || []).forEach((st) => (shotTypeLabel[st.id] = st.label));
+  Object.assign(shotTypeLabel, { SAVE: "Parata", CONCEDED: "Gol subito" });
   const playerNameById = {};
   players.forEach((p) => (playerNameById[p.id] = `#${p.number} ${p.name}`));
   (match.shotEvents || []).forEach((ev, i) => {
@@ -2454,18 +2455,25 @@ function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans }) {
     );
   };
 
-  const logSave = (playerId) => {
+  // tiro avversario (per il portiere): punto di partenza del tiro, disegnato tratteggiato sul campo
+  const keeperShot = (playerId, type, pos) => ({ id: "s_" + Math.random().toString(36).slice(2, 10), playerId, type, x: pos.x, y: pos.y, periodId: currentPeriod.id });
+
+  const logSave = (playerId, pos) => {
     const p = players.find((x) => x.id === playerId);
     if (!p) return;
-    applyPlayerAndMatch(playerId, { saves: (p.saves || 0) + 1 }, { events: [...(match.events || []), buildEvent("Parata", p.name)] });
+    applyPlayerAndMatch(playerId, { saves: (p.saves || 0) + 1 }, {
+      events: [...(match.events || []), buildEvent("Parata", p.name)],
+      shotEvents: [...(match.shotEvents || []), keeperShot(playerId, "SAVE", pos)],
+    });
   };
 
-  const logConceded = (playerId) => {
+  const logConceded = (playerId, pos) => {
     const p = players.find((x) => x.id === playerId);
     if (!p) return;
     updateMatch({
       opponentGoals: (match.opponentGoals || 0) + 1,
       events: [...(match.events || []), buildEvent("Gol Subito", p.name)],
+      shotEvents: [...(match.shotEvents || []), keeperShot(playerId, "CONCEDED", pos)],
     });
   };
 
@@ -2852,6 +2860,7 @@ function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans }) {
               }}
               shotEvents={match.shotEvents || []}
             />
+            {team.sport === "soccer" && <ShotLegend />}
             {tapMenu && (
               <div
                 onClick={() => {
@@ -2910,7 +2919,7 @@ function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans }) {
                       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                         <button
                           onClick={() => {
-                            logSave(tapPlayerId);
+                            logSave(tapPlayerId, tapMenu);
                             setTapMenu(null);
                             setTapPlayerId(null);
                           }}
@@ -2925,11 +2934,11 @@ function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans }) {
                             fontWeight: 700,
                           }}
                         >
-                          🧤 Parata
+                          Parata
                         </button>
                         <button
                           onClick={() => {
-                            logConceded(tapPlayerId);
+                            logConceded(tapPlayerId, tapMenu);
                             setTapMenu(null);
                             setTapPlayerId(null);
                           }}
@@ -2944,7 +2953,7 @@ function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans }) {
                             fontWeight: 700,
                           }}
                         >
-                          🥅 Gol Subito
+                          Gol Subito
                         </button>
                       </div>
                       <button
@@ -3539,7 +3548,7 @@ function ResultBadge({ value }) {
 
 const COURT_BASKETBALL_RATIO = 963 / 709; // larghezza/altezza dell'immagine reale del campo
 
-function ShotSurface({ sport, sportCfg, onTap, shotEvents }) {
+export function ShotSurface({ sport, sportCfg, onTap, shotEvents }) {
   const ref = useRef(null);
   const handleClick = (e) => {
     const rect = ref.current.getBoundingClientRect();
@@ -3575,12 +3584,11 @@ function ShotSurface({ sport, sportCfg, onTap, shotEvents }) {
       }}
     >
       {sport === "soccer" && <SoccerFieldLines />}
-      {shotEvents.map((ev) => {
+      {sport === "soccer" && <SoccerShotLines shotEvents={shotEvents} />}
+      {isBasketball && shotEvents.map((ev) => {
         const t = typeById[ev.type];
         if (!t) return null;
         const isGoalLike = ev.type === "GOAL" || ev.type === "M3";
-        // il basket dell'immagine è sempre in alto; per il calcio punta verso la porta più vicina
-        const rotation = isBasketball ? 0 : ev.y < 50 ? 0 : 180;
         return (
           <div
             key={ev.id}
@@ -3589,7 +3597,7 @@ function ShotSurface({ sport, sportCfg, onTap, shotEvents }) {
               position: "absolute",
               left: `${ev.x}%`,
               top: `${ev.y}%`,
-              transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
+              transform: "translate(-50%, -50%)",
               color: t.color,
               fontSize: isGoalLike ? 20 : 15,
               textShadow: "0 0 3px rgba(0,0,0,0.6)",
@@ -3601,6 +3609,56 @@ function ShotSurface({ sport, sportCfg, onTap, shotEvents }) {
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/* Tiri sul campo di calcio (viewBox 200x300). Ogni tiro è una linea dal punto toccato verso la porta più vicina:
+   in porta = verde, gol = bianco, fuori = rosso oltre il palo dal lato del tiro (sinistro o destro).
+   Tiri avversari (portiere): tratteggiati, parata = verde, gol subito = bianco. */
+const POST_LEFT = 82;
+const POST_RIGHT = 118;
+export function shotLine(ev) {
+  const x1 = ev.x * 2;
+  const y1 = ev.y * 3;
+  const top = ev.y < 50;
+  const goalY = top ? 2 : 298;
+  let x2 = Math.max(POST_LEFT + 5, Math.min(POST_RIGHT - 5, 100 + (x1 - 100) * 0.2)); // dentro lo specchio
+  if (ev.type === "WIDE") x2 = x1 < 100 ? POST_LEFT - 18 : POST_RIGHT + 18;
+  const color = ev.type === "WIDE" ? "#ff5a4f" : ev.type === "GOAL" || ev.type === "CONCEDED" ? "#ffffff" : "#4ade80";
+  return { x1, y1, x2, y2: goalY, color, dashed: ev.type === "SAVE" || ev.type === "CONCEDED", goal: ev.type === "GOAL" || ev.type === "CONCEDED" };
+}
+
+function SoccerShotLines({ shotEvents }) {
+  return (
+    <svg viewBox="0 0 200 300" style={{ width: "100%", height: "100%", position: "absolute", top: 0, left: 0, pointerEvents: "none" }}>
+      {[2, 298].map((y) => (
+        <line key={y} x1={POST_LEFT} y1={y} x2={POST_RIGHT} y2={y} stroke="#ffffff" strokeWidth={4} />
+      ))}
+      {shotEvents.map((ev) => {
+        const l = shotLine(ev);
+        return (
+          <g key={ev.id}>
+            <line x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} stroke={l.color} strokeWidth={l.goal ? 2.2 : 1.6} strokeDasharray={l.dashed ? "5 3" : undefined} strokeLinecap="round" opacity={0.95} />
+            <circle cx={l.x1} cy={l.y1} r={l.goal ? 4 : 3} fill={l.color} stroke="#0f2318" strokeWidth={0.8} />
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+export function ShotLegend() {
+  const items = [["In porta", "#4ade80"], ["Gol", "#ffffff"], ["Fuori", "#ff5a4f"]];
+  return (
+    <div style={{ display: "flex", gap: 14, flexWrap: "wrap", justifyContent: "center", marginTop: 8, color: "#8fab9a", fontSize: 12 }}>
+      {items.map(([l, c]) => (
+        <span key={l} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <span style={{ width: 16, height: 3, background: c }} />
+          {l}
+        </span>
+      ))}
+      <span>Tratteggiata: tiro avversario (parata o gol subito)</span>
     </div>
   );
 }

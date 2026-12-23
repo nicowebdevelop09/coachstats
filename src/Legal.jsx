@@ -376,6 +376,7 @@ export function CookieBanner() {
   return (
     <div
       role="dialog"
+      className="cs-cookie"
       aria-label="Informativa sui cookie"
       style={{
         position: "fixed",
