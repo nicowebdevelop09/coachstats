@@ -12,11 +12,12 @@ async function requireAuth(req) {
     throw err;
   }
   const idToken = header.slice("Bearer ".length).trim();
+  const adminAuth = getAdmin().auth(); // se la chiave su Vercel è errata, l'errore resta leggibile
   try {
-    const decoded = await getAdmin().auth().verifyIdToken(idToken);
+    const decoded = await adminAuth.verifyIdToken(idToken);
     return { uid: decoded.uid, email: decoded.email, emailVerified: decoded.email_verified === true };
   } catch (e) {
-    const err = new Error("Sessione non valida o scaduta.");
+    const err = new Error(`Sessione non valida o scaduta (${e.code || "errore"}). Esci e accedi di nuovo.`);
     err.statusCode = 401;
     throw err;
   }

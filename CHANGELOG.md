@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.8 — 2026-12-24
+- Accesso Google (web e APK): mostra sempre la scelta dell'account.
+- Eliminazione account: messaggi di errore veritieri, annulla tutti gli abbonamenti, scollega i codici usati; il webhook non ricrea i dati eliminati.
+- Logo del finale dell'animazione usato ovunque (sito, icona APK, anteprima link); tolta la scia ad arco.
+- Home del sito: tre schermate dell'app con dati dimostrativi.
+
 ## 4.7 — 2026-12-24
 - 404: tolta la linea rossa.
 - Home allenatore: squadre divise per campionato, con punti, vittorie e gol di ogni squadra.

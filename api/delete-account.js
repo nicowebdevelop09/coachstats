@@ -9,23 +9,32 @@ const { withHandler } = require("./_lib/withHandler");
 module.exports = withHandler(async ({ user }) => {
   const db = getDb();
   const ref = db.collection("coaches").doc(user.uid);
-  const snap = await ref.get();
-  const subId = snap.data()?.billing?.stripeSubscriptionId;
+  const billing = (await ref.get()).data()?.billing || {};
 
-  if (subId && process.env.STRIPE_SECRET_KEY) {
+  // 1. annulla TUTTI gli abbonamenti del cliente; se fallisce non si cancella nulla
+  if (billing.stripeCustomerId || billing.stripeSubscriptionId) {
+    const fail = (msg) => Object.assign(new Error(msg), { statusCode: 502 });
+    if (!process.env.STRIPE_SECRET_KEY) throw fail("Configurazione pagamenti mancante: abbonamento non annullabile.");
     const stripe = Stripe(process.env.STRIPE_SECRET_KEY);
     try {
-      await stripe.subscriptions.cancel(subId);
-    } catch (e) {
-      // già annullato o inesistente: si può procedere; qualsiasi altro errore blocca la cancellazione
-      if (e.code !== "resource_missing" && e.raw?.code !== "resource_missing") {
-        const err = new Error("Non siamo riusciti ad annullare l'abbonamento. Riprova tra poco o scrivici.");
-        err.statusCode = 502;
-        throw err;
+      const ids = new Set(billing.stripeSubscriptionId ? [billing.stripeSubscriptionId] : []);
+      if (billing.stripeCustomerId) {
+        const list = await stripe.subscriptions.list({ customer: billing.stripeCustomerId, limit: 100 });
+        list.data.forEach((s) => ids.add(s.id));
       }
+      for (const id of ids) {
+        await stripe.subscriptions.cancel(id).catch((e) => {
+          if (e.code !== "resource_missing" && !/canceled subscription/i.test(e.message)) throw e;
+        });
+      }
+    } catch (e) {
+      if (e.code !== "resource_missing") throw fail(`Abbonamento non annullato (${e.code || e.type || "errore Stripe"}). Account non eliminato.`);
     }
   }
 
+  // 2. scollega i codici riscattati, poi dati e utente
+  const used = await db.collection("redemptionCodes").where("usedBy", "==", user.uid).get();
+  await Promise.all(used.docs.map((d) => d.ref.update({ usedBy: null })));
   await ref.delete();
   try {
     await getAdmin().auth().deleteUser(user.uid);

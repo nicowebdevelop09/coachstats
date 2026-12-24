@@ -202,6 +202,19 @@ export default function Landing({ onLogin, onSignup, version }) {
         </div>
       </section>
 
+      <section style={{ ...sec, borderTop: `1px solid ${C.line}` }}>
+        <h2 style={h2}>L'app in azione</h2>
+        <div className="lp-phones">
+          {[["squadre", "Le tue squadre"], ["calcio", "Partita di calcio"], ["basket", "Partita di basket"]].map(([n, l]) => (
+            <figure key={n} style={{ margin: 0, textAlign: "center" }}>
+              <img src={`/shot-${n}.jpg`} alt={l} loading="lazy" width="390" height="780" style={{ width: "100%", maxWidth: 280, height: "auto", borderRadius: 24, border: "3px solid #284636" }} />
+              <figcaption style={{ marginTop: 10, color: C.muted, fontSize: 13 }}>{l}</figcaption>
+            </figure>
+          ))}
+        </div>
+        <p style={{ color: C.muted, fontSize: 12, marginTop: 20 }}>Dati dimostrativi. I nomi delle squadre sono dei rispettivi titolari; Coach Stats non è affiliata né sponsorizzata.</p>
+      </section>
+
       <section id="funzioni" style={{ ...sec, borderTop: `1px solid ${C.line}` }}>
         <h2 style={h2}>Come si usa</h2>
         <div className="lp-rows">

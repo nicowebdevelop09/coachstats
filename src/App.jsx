@@ -47,7 +47,7 @@ const ADMIN_EMAILS = ["nico.webdevelop@gmail.com"];
 async function callApi(path, body) {
   const user = auth.currentUser;
   if (!user) throw new Error("Devi essere autenticato.");
-  const idToken = await user.getIdToken();
+  const idToken = await user.getIdToken(path === "delete-account"); // per eliminare: token appena rinnovato
   return postJson(apiBases(import.meta.env.VITE_API_BASE_URL), path, body, idToken);
 }
 
@@ -510,12 +510,15 @@ function AppInner({ onAuthReady }) {
     try {
       if (Capacitor.isNativePlatform()) {
         // APK: finestra Google nativa di Android, poi accesso al progetto Firebase con il token ricevuto
+        await FirebaseAuthentication.signOut().catch(() => {}); // dimentica l'account: Android ripropone la lista
         const res = await FirebaseAuthentication.signInWithGoogle();
         const idToken = res.credential?.idToken;
         if (!idToken) throw { code: "native/no-token" };
         await signInWithCredential(auth, GoogleAuthProvider.credential(idToken));
       } else {
-        await signInWithPopup(auth, new GoogleAuthProvider());
+        const provider = new GoogleAuthProvider();
+        provider.setCustomParameters({ prompt: "select_account" });
+        await signInWithPopup(auth, provider);
       }
     } catch (e) {
       pendingAge.current = false;
@@ -586,6 +589,7 @@ function AppInner({ onAuthReady }) {
 
   const handleLogout = async () => {
     await signOut(auth);
+    if (Capacitor.isNativePlatform()) await FirebaseAuthentication.signOut().catch(() => {});
     goHome();
     setActiveTeamId(null);
     setScreen("teams");
@@ -2315,7 +2319,7 @@ function MatchSetupScreen({ data, team, onBack, onConfirm }) {
 }
 
 /* ================= MATCH ================= */
-function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans }) {
+export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans }) {
   const sportCfg = SPORTS[team.sport];
   const fullRoster = data.rosters[team.id] || [];
   const initialMatch = { ...newMatch(team.sport), ...(data.matches[team.id] || {}) };

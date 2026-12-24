@@ -352,8 +352,6 @@ export function Scene({ t, logo = BRAND.logo }) {
       <Grid t={t} />
       <g transform={`translate(${CENTER[0]} ${CENTER[1]}) scale(${s.toFixed(3)}) translate(${-CENTER[0]} ${-CENTER[1]})`}>
         <line x1={60} y1={GROUND} x2={600} y2={GROUND} stroke={DIM} strokeWidth={1.5} opacity={groundOp} />
-        <Trail t={t} />
-        <Ticks t={t} />
         <Hoop t={t} />
         <Footballer t={t} />
         <Baller t={t} ball={ball} />

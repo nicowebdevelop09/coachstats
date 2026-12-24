@@ -97,7 +97,7 @@ async function handler(req, res) {
       case "customer.subscription.deleted": {
         const subscription = event.data.object;
         const uid = subscription.metadata?.uid;
-        if (uid) {
+        if (uid && (await getDb().collection("coaches").doc(uid).get()).exists) {
           await getDb()
             .collection("coaches")
             .doc(uid)

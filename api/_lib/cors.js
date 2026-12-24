@@ -7,7 +7,8 @@ function applyCors(req, res) {
     .filter(Boolean)
     .map((u) => u.replace(/\/+$/, ""));
   const origin = req.headers.origin;
-  if (allowed.includes(origin)) res.setHeader("Access-Control-Allow-Origin", origin);
+  const ours = /^(https:\/\/coachstats-2026--[a-z0-9-]+\.web\.app|capacitor:\/\/localhost|http:\/\/localhost(:\d+)?)$/; // anteprime Firebase e app
+  if (allowed.includes(origin) || ours.test(origin || "")) res.setHeader("Access-Control-Allow-Origin", origin);
   res.setHeader("Vary", "Origin");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With, Accept");

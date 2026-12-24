@@ -29,16 +29,22 @@ export async function postJson(bases, path, body, token, fetchImpl = fetch) {
         body: JSON.stringify(body || {}),
       });
     } catch (e) {
-      lastErr = new Error(`Impossibile contattare il server (${host(base)}). Controlla la connessione.`);
+      // Il browser nasconde il motivo: una richiesta "no-cors" dice se il server almeno risponde.
+      const reachable = await fetchImpl(`${base}/api/ping`, { mode: "no-cors" }).then(() => true, () => false);
+      lastErr = new Error(
+        reachable
+          ? `Il server ${host(base)} risponde ma blocca la richiesta: funzione "${path}" non pubblicata o in errore, protezione del deploy attiva oppure indirizzo del sito non autorizzato.`
+          : `Server ${host(base)} non raggiungibile. Controlla la connessione.`
+      );
       continue;
     }
     const type = res.headers.get("content-type") || "";
     if (!type.includes("application/json")) {
-      lastErr = new Error(`Il server ${host(base)} non risponde come previsto: indirizzo delle API errato o progetto Vercel non pubblicato.`);
+      lastErr = new Error(`Il server ${host(base)} non risponde come previsto (HTTP ${res.status}): indirizzo delle API errato o progetto Vercel non pubblicato.`);
       continue;
     }
     const json = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(json.error || "Errore di rete.");
+    if (!res.ok) throw new Error(json.error || `Errore del server (HTTP ${res.status}).`);
     return json;
   }
   throw lastErr;

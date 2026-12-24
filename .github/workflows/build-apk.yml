@@ -67,7 +67,7 @@ jobs:
           open('assets/splash.png', 'wb').write(png)
           PY
           cp assets/splash.png assets/splash-dark.png
-          npx --yes @capacitor/assets generate --android --iconBackgroundColor '#122820' --iconBackgroundColorDark '#122820' --splashBackgroundColor '#090D16' --splashBackgroundColorDark '#090D16'
+          npx --yes @capacitor/assets generate --android --iconBackgroundColor '#090D16' --iconBackgroundColorDark '#090D16' --splashBackgroundColor '#090D16' --splashBackgroundColorDark '#090D16'
       - name: Numero di versione dell'APK (cresce a ogni commit, così Android lo accetta come aggiornamento)
         run: |
           V=$(node -p "require('./package.json').version")
