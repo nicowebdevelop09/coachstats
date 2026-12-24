@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.12 — 2026-12-24
+- Home del sito: nella schermata in alto le squadre ora sono Milano Rosso e Milano Blu.
+
+
 ## 4.11 — 2026-12-24
 - Schermate del sito: il numero di versione nell'indirizzo evita che il browser mostri le foto vecchie.
 

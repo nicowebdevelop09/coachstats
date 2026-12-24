@@ -92,7 +92,7 @@ function MockMatch() {
   return (
     <div style={{ padding: "26px 10px 10px", fontFamily: "'Inter', sans-serif" }}>
       <div style={{ ...mCard, textAlign: "center" }}>
-        <div style={{ fontSize: 8.5, color: C.muted }}>1° TEMPO · ASD ROVERETO vs CASTELLO</div>
+        <div style={{ fontSize: 8.5, color: C.muted }}>1° TEMPO · MILANO ROSSO vs MILANO BLU</div>
         <div style={{ display: "flex", justifyContent: "center", alignItems: "baseline", gap: 10 }}>
           <span style={{ fontFamily: anton, fontSize: 30, color: C.white }}>2</span>
           <span style={{ fontFamily: mono, fontSize: 12, color: C.amber }}>34:12</span>
