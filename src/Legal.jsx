@@ -53,7 +53,7 @@ function Privacy() {
       <h2>2. Quali dati trattiamo</h2>
       <ul>
         <li>
-          <strong>Dati dell'account:</strong> indirizzo email e password (la password è gestita da Firebase Authentication e conservata in forma protetta: noi non possiamo leggerla). Se accedi con Google, riceviamo da Google nome ed email.
+          <strong>Dati dell'account:</strong> indirizzo email e password (la password è gestita da Firebase Authentication e conservata in forma protetta: noi non possiamo leggerla). Se accedi con Google, riceviamo da Google nome, email e identificativo dell'account. Conserviamo anche nome, cognome e sport che indichi.
         </li>
         <li>
           <strong>Conferma dell'età minima e accettazione dei Termini:</strong> registriamo solo che hai dichiarato di avere almeno {LEGAL.minAge} anni, la data della dichiarazione e la versione dei Termini accettata. Non conserviamo la tua data di nascita.
@@ -65,7 +65,10 @@ function Privacy() {
           <strong>Dati di abbonamento:</strong> piano, ciclo di fatturazione, stato e identificativi Stripe. I dati della carta sono gestiti direttamente da Stripe: non li vediamo e non li conserviamo.
         </li>
         <li>
-          <strong>Dati tecnici:</strong> indirizzo IP e log di sicurezza generati dai fornitori di hosting e infrastruttura.
+          <strong>Codici prepagati:</strong> codice usato, data e identificativo dell'account che lo ha riscattato.
+        </li>
+        <li>
+          <strong>Dati tecnici:</strong> indirizzo IP, tipo di browser o dispositivo e log di sicurezza generati dai fornitori.
         </li>
       </ul>
 
@@ -73,7 +76,7 @@ function Privacy() {
       <ul>
         <li>Creare l'account e fornirti il servizio (esecuzione del contratto, art. 6.1.b GDPR).</li>
         <li>Gestire abbonamenti, pagamenti e obblighi fiscali (contratto e obbligo di legge, art. 6.1.b e 6.1.c).</li>
-        <li>Verificare che tu sia maggiorenne e registrare l'accettazione dei Termini (obbligo di legge e legittimo interesse, art. 6.1.c e 6.1.f).</li>
+        <li>Verificare che tu abbia l'età minima e registrare l'accettazione dei Termini (obbligo di legge e legittimo interesse, art. 6.1.c e 6.1.f).</li>
         <li>Sicurezza, prevenzione di abusi e frodi, assistenza (legittimo interesse, art. 6.1.f).</li>
       </ul>
       <p>Non facciamo profilazione né pubblicità e non vendiamo i tuoi dati.</p>
@@ -87,15 +90,15 @@ function Privacy() {
       <h2>5. A chi comunichiamo i dati</h2>
       <p>Ci appoggiamo a fornitori che trattano i dati per nostro conto:</p>
       <ul>
-        <li>Google Firebase (autenticazione, database Firestore, hosting).</li>
-        <li>Vercel (funzioni server per pagamenti e codici prepagati).</li>
-        <li>Stripe (pagamenti e fatturazione dell'abbonamento).</li>
-        <li>Google Fonts (caricamento dei caratteri tipografici, vedi Cookie Policy).</li>
+        <li>Google Ireland / Google LLC (Firebase Authentication, database Firestore, hosting, accesso con Google). Firebase Authentication tratta i dati negli Stati Uniti.</li>
+        <li>Vercel Inc., Stati Uniti (funzioni server per pagamenti, codici prepagati ed eliminazione account).</li>
+        <li>Stripe (Stripe Payments Europe, Irlanda, e Stripe Inc., Stati Uniti): pagamenti e fatturazione. Riceve email, identificativo dell'account e i dati di pagamento che inserisci sulla sua pagina.</li>
+        <li>GitHub (Microsoft), Stati Uniti: solo se scarichi l'app Android; riceve indirizzo IP e dati tecnici della richiesta.</li>
       </ul>
 
       <h2>6. Trasferimenti fuori dallo Spazio Economico Europeo</h2>
       <p>
-        Alcuni fornitori possono trattare dati anche fuori dall'UE (ad esempio negli Stati Uniti). In questi casi il trasferimento avviene con le garanzie previste dal GDPR, come le clausole contrattuali standard o le decisioni di adeguatezza.
+        I fornitori indicati possono trattare dati negli Stati Uniti. Il trasferimento si basa sulla decisione di adeguatezza EU-U.S. Data Privacy Framework, per i fornitori che vi aderiscono, e sulle clausole contrattuali standard della Commissione europea.
       </p>
 
       <h2>7. Per quanto tempo conserviamo i dati</h2>
@@ -105,7 +108,7 @@ function Privacy() {
 
       <h2>8. I tuoi diritti</h2>
       <p>
-        Puoi chiedere accesso, rettifica, cancellazione, limitazione, portabilità dei dati e opporti al trattamento (artt. 15-22 GDPR). Puoi eliminare il tuo account in autonomia dall'app (in fondo alla schermata principale, "Elimina account"): cancelliamo account, squadre, rose e partite e annulliamo l'abbonamento. Per le altre richieste scrivi a <Mail />. Hai anche il diritto di presentare reclamo al Garante per la protezione dei dati personali (garanteprivacy.it).
+        Puoi chiedere accesso, rettifica, cancellazione, limitazione, portabilità dei dati e opporti al trattamento (artt. 15-22 GDPR). Puoi eliminare il tuo account in autonomia dall'app (dalla scheda Account, "Elimina account"): cancelliamo account, squadre, rose e partite e annulliamo l'abbonamento. Per le altre richieste scrivi a <Mail />. Hai anche il diritto di presentare reclamo al Garante per la protezione dei dati personali (garanteprivacy.it).
       </p>
 
       <h2>9. Sicurezza</h2>
@@ -126,10 +129,11 @@ function Privacy() {
 
 function Cookie() {
   const rows = [
-    { name: "Sessione di accesso", who: "Firebase Authentication (Google)", why: "Ti mantiene collegato dopo il login", type: "Tecnico", dur: "Fino al logout" },
-    { name: "cs_cookie_notice", who: "Coach Stats", why: "Ricorda che hai visto l'avviso sui cookie", type: "Tecnico", dur: "Finché non cancelli i dati del browser" },
-    { name: "Pagamento", who: "Stripe", why: "La pagina di pagamento si apre su stripe.com, con i cookie propri di Stripe", type: "Tecnico", dur: "Secondo Stripe" },
-    { name: "Caratteri (font)", who: "Google Fonts", why: "Caricamento dei caratteri; Google può ricevere il tuo indirizzo IP", type: "Risorsa di terze parti", dur: "Nessun cookie impostato da noi" },
+    { name: "firebaseLocalStorageDb (IndexedDB)", who: "Firebase Authentication (Google)", why: "Ti mantiene collegato dopo l'accesso", type: "Tecnico", dur: "Fino al logout" },
+    { name: "cs_cookie_notice (Local Storage)", who: "Coach Stats", why: "Ricorda che hai visto questo avviso", type: "Tecnico", dur: "Finché non cancelli i dati del browser" },
+    { name: "cs_intro_seen (Session Storage)", who: "Coach Stats", why: "Evita di ripetere l'animazione iniziale", type: "Tecnico", dur: "Fino alla chiusura della scheda" },
+    { name: "Cookie di Google", who: "Google", why: "Solo se scegli «Accedi con Google», nella finestra di Google", type: "Tecnico di terze parti", dur: "Secondo Google" },
+    { name: "Cookie di Stripe", who: "Stripe", why: "Solo nelle pagine di pagamento e gestione abbonamento su stripe.com", type: "Tecnico e antifrode", dur: "Secondo Stripe" },
   ];
   return (
     <>
@@ -165,7 +169,7 @@ function Cookie() {
 
       <h2>2. Cosa non usiamo</h2>
       <p>
-        Non usiamo cookie di profilazione, di pubblicità o di analisi statistica, e non includiamo pulsanti o strumenti dei social network. Per questo motivo non serve un tuo consenso: ti informiamo soltanto. Se in futuro aggiungeremo strumenti di analisi o marketing, ti chiederemo il consenso prima di attivarli e aggiorneremo questa pagina.
+        I caratteri tipografici sono serviti dal nostro sito. Non usiamo cookie di profilazione, di pubblicità o di analisi statistica, e non includiamo pulsanti o strumenti dei social network. Per questo motivo non serve un tuo consenso: ti informiamo soltanto. Se in futuro aggiungeremo strumenti di analisi o marketing, ti chiederemo il consenso prima di attivarli e aggiorneremo questa pagina.
       </p>
 
       <h2>3. Come controllarli dal browser</h2>

@@ -2,12 +2,15 @@
 // diversi: servono header CORS espliciti.
 
 function applyCors(req, res) {
-  const origin = req.headers.origin || "*";
-  res.setHeader("Access-Control-Allow-Origin", origin);
+  // solo i nostri indirizzi (sito e APK)
+  const allowed = [process.env.APP_URL, "https://coachstats-2026.web.app", "https://coachstats-2026.firebaseapp.com", "https://localhost", "http://localhost:5173"]
+    .filter(Boolean)
+    .map((u) => u.replace(/\/+$/, ""));
+  const origin = req.headers.origin;
+  if (allowed.includes(origin)) res.setHeader("Access-Control-Allow-Origin", origin);
   res.setHeader("Vary", "Origin");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With, Accept");
-  res.setHeader("Access-Control-Allow-Credentials", "true");
 }
 
 // Ritorna true se la richiesta era una preflight OPTIONS già gestita (il chiamante deve fare `return`).

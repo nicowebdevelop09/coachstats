@@ -63,8 +63,7 @@ const callRedeemCode = (data) => callApi("redeem-code", data);
    Design: stadium scoreboard meets chalkboard tactics board.
 --------------------------------------------------------- */
 
-const FONT_IMPORT =
-  "@import url('https://fonts.googleapis.com/css2?family=Anton&family=Space+Mono:wght@400;700&family=Inter:wght@400;500;600;700&display=swap');";
+const FONT_IMPORT = ""; // font serviti dal nostro sito (main.jsx)
 
 const SPORTS = {
   soccer: {
@@ -1619,19 +1618,34 @@ export function TeamsScreen({ data, persist, greetName, onOpenAccount, onOpenTea
       )}
 
       <div className="cs-team-grid" style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 440px), 1fr))" }}>
-        {data.teams.map((t) => {
+        {[...data.teams].sort((a, b) => (a.league || "\uffff").localeCompare(b.league || "\uffff")).map((t, i, list) => {
+          const newLeague = i === 0 || (list[i - 1].league || "") !== (t.league || "");
+          const rec = history(t.id).reduce((r, h) => {
+            const f = h.ourScore ?? 0, s = h.opponentGoals ?? 0;
+            r[f > s ? "v" : f < s ? "p" : "n"]++;
+            r.f += f; r.s += s;
+            return r;
+          }, { v: 0, n: 0, p: 0, f: 0, s: 0 });
+          const soccer = t.sport === "soccer";
+          const cells = soccer
+            ? [["Punti", rec.v * 3 + rec.n], ["V", rec.v], ["N", rec.n], ["P", rec.p], ["Gol", `${rec.f}-${rec.s}`]]
+            : [["Vinte", rec.v], ["Perse", rec.p], ["Fatti", rec.f], ["Subiti", rec.s]];
           const roster = (data.rosters[t.id] || []).length;
           const hist = history(t.id);
           const last = hist[hist.length - 1];
           const live = hasOngoing(t);
           return (
-            <div key={t.id} style={{ background: "#152e21", border: "1px solid #2c4a37", borderRadius: 14, padding: 16 }}>
+            <React.Fragment key={t.id}>
+            {newLeague && (
+              <h2 style={{ gridColumn: "1 / -1", margin: "8px 0 0", fontFamily: "'Anton', sans-serif", fontWeight: 400, fontSize: 22, color: "#f5f3ee", borderBottom: "2px solid #e8a33d", paddingBottom: 6 }}>{t.league || "Senza campionato"}</h2>
+            )}
+            <div style={{ background: "linear-gradient(160deg,#1a3a29,#152e21 60%)", border: "1px solid #2c4a37", borderRadius: 14, padding: 16, minWidth: 0 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                 <div style={{ width: 44, height: 44, borderRadius: 10, background: "#0f2318", border: "1px solid #2c4a37", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "'Anton', sans-serif", fontSize: 17, color: "#e8a33d", letterSpacing: 0.5, flexShrink: 0 }}>{t.name.split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase()}</div>
                 <div style={{ minWidth: 0, flex: 1 }}>
                   <div style={{ color: "#f5f3ee", fontWeight: 700, fontSize: 17, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.name}</div>
                   <div style={{ color: "#8fab9a", fontSize: 12.5 }}>
-                    {SPORTS[t.sport].label}{t.league ? ` · ${t.league}` : ""} · {roster} giocatori · {hist.length} partite
+                    {SPORTS[t.sport].label} · {roster} giocatori · {hist.length} partite
                   </div>
                 </div>
                 {last && (
@@ -1643,6 +1657,16 @@ export function TeamsScreen({ data, persist, greetName, onOpenAccount, onOpenTea
                   </div>
                 )}
               </div>
+              {hist.length > 0 && (
+                <dl style={{ display: "grid", gridTemplateColumns: `repeat(${cells.length}, minmax(0, 1fr))`, margin: "14px 0 0", background: "#0f2318", borderRadius: 10, padding: "8px 0", textAlign: "center" }}>
+                  {cells.map(([k, v]) => (
+                    <div key={k}>
+                      <dd style={{ margin: 0, fontFamily: "'Anton', sans-serif", fontSize: 19, color: k === "Punti" || k === "Vinte" ? "#e8a33d" : "#f5f3ee" }}>{v}</dd>
+                      <dt style={{ fontSize: 11, color: "#8fab9a" }}>{k}</dt>
+                    </div>
+                  ))}
+                </dl>
+              )}
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 14 }}>
                 <button onClick={() => (live ? onResumeMatch(t.id) : onStartMatch(t.id))} disabled={roster === 0} style={{ ...btn(roster === 0 ? "#2c4a37" : "#3fae68", "#0f2318"), flex: "1 1 140px" }}>
                   {live ? "Riprendi" : "Inizia partita"}
@@ -1653,6 +1677,7 @@ export function TeamsScreen({ data, persist, greetName, onOpenAccount, onOpenTea
               </div>
               {roster === 0 && <div style={{ color: "#8fab9a", fontSize: 12, marginTop: 8 }}>Aggiungi almeno un giocatore dalla Rosa per iniziare una partita.</div>}
             </div>
+            </React.Fragment>
           );
         })}
       </div>

@@ -53,7 +53,7 @@ function randomCode() {
   let s = "";
   for (let i = 0; i < 10; i++) {
     if (i === 4) s += "-";
-    s += chars[Math.floor(Math.random() * chars.length)];
+    s += chars[require("crypto").randomInt(chars.length)];
   }
   return "CS-" + s;
 }

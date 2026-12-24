@@ -8,7 +8,7 @@ export const LEGAL = {
   address: "", // sede o indirizzo di contatto
   email: "nico.webdevelop@gmail.com", // contatto per privacy e assistenza
   siteUrl: "https://coachstats-2026.web.app",
-  lastUpdate: "20 dicembre 2026",
+  lastUpdate: "24 dicembre 2026",
   minAge: 16,
   termsVersion: "2026-12b", // cambia se aggiorni i Termini: serve a tracciare l'accettazione
 };

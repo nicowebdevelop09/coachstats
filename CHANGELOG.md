@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.7 — 2026-12-24
+- 404: tolta la linea rossa.
+- Home allenatore: squadre divise per campionato, con punti, vittorie e gol di ogni squadra.
+- Privacy e Cookie Policy aggiornate (fornitori, trasferimenti UE/USA, archiviazione nel browser).
+- Caratteri serviti dal sito: rimosso Google Fonts.
+- Sicurezza: API accessibili solo dai nostri indirizzi, codici prepagati generati con casualità sicura, `/api/ping` non mostra più la configurazione, intestazioni di protezione sul sito.
+
 ## 4.6 — 2026-12-23
 - Pagina 404 personalizzata (`public/404.html`); tolto da `firebase.json` il reindirizzamento di tutti gli indirizzi alla home.
 - Telefono: zoom bloccato, niente scorrimento laterale, header che entra negli schermi piccoli, banner cookie più compatto, tabella cookie leggibile.
