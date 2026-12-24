@@ -207,7 +207,7 @@ export default function Landing({ onLogin, onSignup, version }) {
         <div className="lp-phones">
           {[["squadre", "Le tue squadre"], ["calcio", "Partita di calcio"], ["basket", "Partita di basket"]].map(([n, l]) => (
             <figure key={n} style={{ margin: 0, textAlign: "center" }}>
-              <img src={`/shot-${n}.jpg`} alt={l} loading="lazy" width="390" height="780" style={{ width: "100%", maxWidth: 280, height: "auto", borderRadius: 24, border: "3px solid #284636" }} />
+              <img src={`/shot-${n}.jpg?v=${version}`} alt={l} loading="lazy" width="390" height="780" style={{ width: "100%", maxWidth: 280, height: "auto", borderRadius: 24, border: "3px solid #284636" }} />
               <figcaption style={{ marginTop: 10, color: C.muted, fontSize: 13 }}>{l}</figcaption>
             </figure>
           ))}

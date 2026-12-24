@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.11 — 2026-12-24
+- Schermate del sito: il numero di versione nell'indirizzo evita che il browser mostri le foto vecchie.
+
+
 ## 4.10 — 2026-12-24
 - Schermate del sito e anteprima: nomi di squadra con città reali (Milano, Napoli, Bologna, Torino).
 
