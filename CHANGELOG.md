@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.10 — 2026-12-24
+- Schermate del sito e anteprima: nomi di squadra con città reali (Milano, Napoli, Bologna, Torino).
+
+
+## 4.9 — 2026-12-24
+- Schermate del sito: squadre di fantasia al posto dei nomi reali; campi di calcio e basket con tiri dentro, fuori e parate.
+
+
 ## 4.8 — 2026-12-24
 - Accesso Google (web e APK): mostra sempre la scelta dell'account.
 - Eliminazione account: messaggi di errore veritieri, annulla tutti gli abbonamenti, scollega i codici usati; il webhook non ricrea i dati eliminati.

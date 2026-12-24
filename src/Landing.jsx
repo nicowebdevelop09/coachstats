@@ -212,7 +212,7 @@ export default function Landing({ onLogin, onSignup, version }) {
             </figure>
           ))}
         </div>
-        <p style={{ color: C.muted, fontSize: 12, marginTop: 20 }}>Dati dimostrativi. I nomi delle squadre sono dei rispettivi titolari; Coach Stats non è affiliata né sponsorizzata.</p>
+        <p style={{ color: C.muted, fontSize: 12, marginTop: 20 }}>Squadre, giocatori e risultati dimostrativi, senza legami con club reali.</p>
       </section>
 
       <section id="funzioni" style={{ ...sec, borderTop: `1px solid ${C.line}` }}>
