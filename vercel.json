@@ -1,4 +1,6 @@
 {
+  "framework": null,
+  "outputDirectory": "public",
   "buildCommand": "echo \"Saltata build frontend su Vercel\"",
   "functions": {
     "api/**/*.js": {

@@ -1,5 +1,8 @@
 # Changelog
 
+## 4.16 — 2026-12-26
+- Vercel: configurazione esplicita per pubblicare solo le API (nessuna build del sito).
+
 ## 4.15 — 2026-12-26
 - Età minima: tolto il blocco di 30 giorni sul dispositivo. Resta la conferma dell’età prima di entrare, anche con Google.
 
