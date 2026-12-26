@@ -12,7 +12,7 @@ import {
   deleteUser,
   sendEmailVerification,
 } from "firebase/auth";
-import { doc, getDoc, setDoc, onSnapshot, serverTimestamp } from "firebase/firestore";
+import { doc, getDoc, setDoc, onSnapshot, serverTimestamp, deleteDoc } from "firebase/firestore";
 import * as XLSX from "xlsx";
 import courtBasketballImg from "./assets/court-basketball.png";
 import { Capacitor } from "@capacitor/core";
@@ -337,6 +337,8 @@ function watchBilling(uid, callback) {
   });
 }
 
+const RESET_SENT = "Se a questa email è collegato un account con password, riceverai il link per cambiarla (controlla anche lo spam). Se ti sei registrato con Google, usa «Accedi con Google».";
+
 function authErrorMessage(code) {
   const map = {
     "auth/email-already-in-use": "Questa email è già registrata. Prova ad accedere invece.",
@@ -346,6 +348,7 @@ function authErrorMessage(code) {
     "auth/weak-password": "La password deve avere almeno 6 caratteri.",
     "auth/invalid-email": "Email non valida.",
     "auth/too-many-requests": "Troppi tentativi, riprova più tardi.",
+    "auth/network-request-failed": "Connessione assente: controlla la rete e riprova.",
     "auth/popup-closed-by-user": "Finestra di accesso Google chiusa prima di completare il login.",
   };
   return map[code] || "Si è verificato un errore. Riprova.";
@@ -356,6 +359,7 @@ function readRoute() {
   return location.hash.startsWith("#/") ? location.hash.slice(2) : "";
 }
 // Conserviamo solo la conferma dell'età minima (non la data di nascita) e la versione dei Termini accettata.
+const needAgeFor = (d) => !(d?.profile?.ageConfirmed || d?.profile?.over18);
 function ageProfile() {
   return { ageConfirmed: true, minAge: LEGAL.minAge, ageConfirmedAt: new Date().toISOString(), termsVersion: LEGAL.termsVersion };
 }
@@ -540,10 +544,12 @@ function AppInner({ onAuthReady }) {
     }
     setAuthBusy(true);
     try {
-      await sendPasswordResetEmail(auth, email.trim());
-      setAuthInfo("Ti abbiamo inviato un'email con il link per reimpostare la password. Controlla anche lo spam.");
+      auth.languageCode = "it";
+      await sendPasswordResetEmail(auth, email.trim(), { url: "https://coachstats-2026.web.app/#/accedi" });
+      setAuthInfo(RESET_SENT);
     } catch (e) {
-      setAuthError(authErrorMessage(e.code));
+      if (e.code === "auth/user-not-found") setAuthInfo(RESET_SENT);
+      else setAuthError(authErrorMessage(e.code));
     }
     setAuthBusy(false);
   };
@@ -565,6 +571,13 @@ function AppInner({ onAuthReady }) {
     setAuthError(`Coach Stats è riservato a chi ha almeno ${LEGAL.minAge} anni.`);
     location.hash = "#/accedi";
   };
+  // "Annulla": un account appena creato e non confermato viene rimosso, gli altri escono soltanto
+  const cancelGate = async () => {
+    const fresh = Date.now() - Date.parse(user.metadata.creationTime) < 10 * 60 * 1000;
+    if (fresh && needAgeFor(data)) await deleteUser(auth.currentUser).catch(() => {});
+    await handleLogout();
+    location.hash = "#/accedi";
+  };
   const goHome = () => {
     if (location.hash) history.replaceState(null, "", location.pathname);
     setRoute("");
@@ -572,7 +585,24 @@ function AppInner({ onAuthReady }) {
   };
   // Elimina account: lo fa il server (annulla l'abbonamento, cancella i dati e l'utente), poi si esce.
   const handleDeleteAccount = async () => {
-    await callApi("delete-account", {});
+    const ref = doc(db, "coaches", user.uid);
+    const b = (await getDoc(ref)).data()?.billing || {};
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    try {
+      await callApi("delete-account", {});
+    } catch (e) {
+      // con pagamenti Stripe serve il server, che annulla l'abbonamento
+      if (b.stripeCustomerId || b.stripeSubscriptionId) throw e;
+      if (Date.now() - Date.parse(user.metadata.lastSignInTime) > 4 * 60 * 1000) {
+        throw new Error("Per sicurezza esci, accedi di nuovo e ripeti subito l'eliminazione.");
+      }
+      try {
+        await deleteDoc(ref);
+        await deleteUser(auth.currentUser);
+      } catch (e2) {
+        throw new Error(`Eliminazione non riuscita (${e2.code || "errore"}). ${e.message}`);
+      }
+    }
     await signOut(auth).catch(() => {});
     setActiveTeamId(null);
     setScreen("teams");
@@ -636,7 +666,7 @@ function AppInner({ onAuthReady }) {
   const needName = !data.profile?.firstName;
   if (needAge || needName) {
     const [gf, ...gl] = (user.displayName || "").trim().split(/\s+/);
-    return <ProfileGateScreen needAge={needAge} needName={needName} defaults={{ firstName: gf || "", lastName: gl.join(" ") }} onConfirm={confirmProfile} onReject={rejectMinor} />;
+    return <ProfileGateScreen needAge={needAge} needName={needName} defaults={{ firstName: gf || "", lastName: gl.join(" ") }} onConfirm={confirmProfile} onReject={rejectMinor} onCancel={cancelGate} />;
   }
 
   const activeTeam = data.teams.find((t) => t.id === activeTeamId);
@@ -1445,7 +1475,7 @@ export function LoginScreen({ initialMode = "signin", onBack, onSignIn, onSignUp
 
 /* Schermata mostrata se all'account manca ancora l'età minima confermata e/o il nome
    (accesso con Google dalla scheda "Accedi", account creati prima di questa versione). */
-function ProfileGateScreen({ needAge, needName, defaults, onConfirm, onReject }) {
+export function ProfileGateScreen({ needAge, needName, defaults, onConfirm, onReject, onCancel }) {
   const [birth, setBirth] = useState("");
   const [accepted, setAccepted] = useState(false);
   const [firstName, setFirstName] = useState(defaults?.firstName || "");
@@ -1490,6 +1520,9 @@ function ProfileGateScreen({ needAge, needName, defaults, onConfirm, onReject })
         {err && <div style={{ color: "#e8867a", background: "#2e1712", border: "1px solid #5c2e26", borderRadius: 8, padding: "8px 10px", fontSize: 12.5, marginBottom: 14 }}>{err}</div>}
         <button onClick={go} style={{ width: "100%", padding: "13px 0", borderRadius: 10, border: "none", background: "#e8a33d", color: "#152e21", fontWeight: 700, fontSize: 15 }}>
           Continua
+        </button>
+        <button onClick={onCancel} style={{ width: "100%", marginTop: 10, padding: "11px 0", borderRadius: 10, border: "1px solid #3a5c46", background: "transparent", color: "#9db8a8", fontSize: 14 }}>
+          Annulla ed esci
         </button>
       </div>
     </div>

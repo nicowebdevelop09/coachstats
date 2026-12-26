@@ -14,6 +14,10 @@ service cloud.firestore {
 
       allow update: if request.auth != null && request.auth.uid == uid
                     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['payload', 'updatedAt']);
+
+      // eliminazione diretta: solo il proprio account e solo senza pagamenti Stripe collegati
+      allow delete: if request.auth != null && request.auth.uid == uid
+        && !resource.data.get('billing', {}).keys().hasAny(['stripeCustomerId', 'stripeSubscriptionId']);
     }
 
     // I codici prepagati sono gestiti esclusivamente dalle Vercel Serverless Functions

@@ -1,5 +1,18 @@
 # Changelog
 
+## 4.15 — 2026-12-26
+- Età minima: tolto il blocco di 30 giorni sul dispositivo. Resta la conferma dell’età prima di entrare, anche con Google.
+
+## 4.14 — 2026-12-26
+- Elimina account: se il server non risponde, gli account senza pagamenti si eliminano direttamente (servono le nuove regole Firestore).
+- Password dimenticata: email in italiano, ritorno all'accesso, messaggi più chiari.
+- Età minima: blocco dei nuovi tentativi dopo un'età insufficiente e pulsante «Annulla ed esci» (anche con Google).
+
+## 4.13 — 2026-12-25
+- App Android: nuova intro con cross, schiacciata, pallone verso la camera e logo.
+- Sito web: all’apertura solo barra di caricamento e formazione del logo.
+
+
 ## 4.12 — 2026-12-24
 - Home del sito: nella schermata in alto le squadre ora sono Milano Rosso e Milano Blu.
 

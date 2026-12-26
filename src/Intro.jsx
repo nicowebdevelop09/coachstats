@@ -18,7 +18,7 @@
  *   1.00 – 2.10  BASKET   il cestista salta, prende il pallone al volo e schiaccia; rimbalzo del ferro + onda
  *   2.05 – 3.00  BRAND    tutto converge nell'icona (palla + statistica) e compare "COACH STATS"
  */
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { BRAND } from "./brand";
 
 export const INTRO_DURATION = 3.0;
@@ -398,6 +398,84 @@ function useClock(duration, runKey, freezeAt) {
   return t;
 }
 
+/* ---------------- avvio APK: filmato a fotogrammi (public/intro-film.jpg, griglia 5x4) ---------------- */
+const FILM_HIT = 3.66; // 9 fotogrammi di calcio + 8 di basket (0,18 s) + 0,6 s di pallone verso la camera
+const SPLASH_DURATION = FILM_HIT + 1;
+const SITE_DURATION = 1.2;
+
+// solo la formazione del logo; u = secondi dall'inizio
+function LogoForm({ u, logo = BRAND.logo, loading }) {
+  const T = 2.1 + u;
+  const d = DOT[logo];
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} width="100%" height="100%" role="img" aria-label="Coach Stats" style={{ display: "block" }}>
+      <Brand t={T} logo={logo} />
+      {d && <circle cx={CENTER[0] + d[0]} cy={CENTER[1] + d[1]} r={5.5 * seg(T, 2.3, 2.7)} fill={ACCENT} />}
+      {loading && <rect x={W / 2 - 60} y={290} width={120 * clamp(u / SITE_DURATION)} height={3} rx={1.5} fill={ACCENT} />}
+    </svg>
+  );
+}
+
+function Film({ t, img }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const cv = ref.current;
+    const w = cv.clientWidth;
+    const h = cv.clientHeight;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    cv.width = w * dpr;
+    cv.height = h * dpr;
+    const g = cv.getContext("2d");
+    g.scale(dpr, dpr);
+    const n = Math.min(16, Math.floor(t / 0.18));
+    const size = (i) => (i < 9 ? [439, 386] : [411, 411]);
+    const draw = (i, alpha = 1) => {
+      const [fw, fh] = size(i);
+      const k = Math.min(w / fw, h / fh);
+      g.globalAlpha = alpha;
+      g.drawImage(img, (i % 5) * 440, Math.floor(i / 5) * 412, fw, fh, (w - fw * k) / 2, (h - fh * k) / 2, fw * k, fh * k);
+      g.globalAlpha = 1;
+    };
+    const cut = n === 0 || n === 9;
+    if (!cut) draw(n - 1);
+    draw(n, cut ? 1 : clamp((t / 0.18 - n) / 0.4));
+    if (n === 9) {
+      g.fillStyle = `rgba(255,255,255,${0.8 * (1 - clamp((t - 1.62) / 0.25))})`;
+      g.fillRect(0, 0, w, h);
+    }
+    // il pallone da basket (ritagliato dal primo fotogramma di basket) arriva sulla camera
+    const u = clamp((t - 3.06) / 0.6);
+    if (u > 0) {
+      const k = Math.min(w / 411, h / 411);
+      const x0 = (w - 411 * k) / 2 + 308 * k;
+      const y0 = (h - 411 * k) / 2 + 85 * k;
+      const r = 22 * k + Math.hypot(w, h) * 0.6 * u * u * u;
+      g.translate(lerp(x0, w / 2, u), lerp(y0, h / 2, u));
+      g.rotate(u * 5);
+      g.beginPath();
+      g.arc(0, 0, r, 0, 7);
+      g.clip();
+      g.drawImage(img, 4 * 440 + 83, 412 + 1, 84, 84, -r, -r, r * 2, r * 2);
+    }
+  }, [t, img]);
+  return <canvas ref={ref} style={{ display: "block", width: "100%", height: "100%" }} />;
+}
+
+// carica l'immagine: null = in corso, false = non disponibile (si passa subito al logo)
+function useImage(src, wanted) {
+  const [img, setImg] = useState(null);
+  useEffect(() => {
+    if (!wanted) return;
+    const i = new Image();
+    const giveUp = setTimeout(() => setImg((v) => v ?? false), 2500);
+    i.onload = () => setImg((v) => v ?? i);
+    i.onerror = () => setImg(false);
+    i.src = src;
+    return () => clearTimeout(giveUp);
+  }, [src, wanted]);
+  return img;
+}
+
 /* ---------------- intro a schermo intero (sito) / splash (APK) ----------------
  * variant   "intro" | "splash"  (stessa sequenza; lo splash aspetta `ready` prima di chiudere)
  * onDone    chiamata a fine animazione e dissolvenza (max ~3,4 s in totale)
@@ -408,8 +486,12 @@ function useClock(duration, runKey, freezeAt) {
  */
 export function IntroOverlay({ variant = "intro", onDone, ready = true, inline = false, runKey = 0, freezeAt, reduced, logo }) {
   const rm = useReducedMotion(reduced);
-  const frozen = freezeAt != null ? freezeAt : rm ? INTRO_DURATION : undefined;
-  const t = useClock(INTRO_DURATION, runKey, frozen);
+  const splash = variant === "splash";
+  const img = useImage("/intro-film.jpg", splash && !rm);
+  const duration = splash ? SPLASH_DURATION : SITE_DURATION;
+  const frozen = freezeAt != null ? freezeAt : rm ? duration : splash && img === null ? 0 : undefined;
+  const clock = useClock(duration, `${runKey}:${img === null}`, frozen);
+  const t = splash && img === false ? FILM_HIT + Math.min(clock, 1) : clock;
   const [skipped, setSkipped] = useState(false);
   const [leaving, setLeaving] = useState(false);
 
@@ -418,7 +500,7 @@ export function IntroOverlay({ variant = "intro", onDone, ready = true, inline =
     setLeaving(false);
   }, [runKey]);
 
-  const finished = skipped || (freezeAt == null && t >= INTRO_DURATION);
+  const finished = skipped || (freezeAt == null && t >= duration);
   useEffect(() => {
     if (!finished || !ready || inline) return;
     // movimento ridotto: breve pausa sul logo, poi via; altrimenti 120 ms di respiro
@@ -436,9 +518,13 @@ export function IntroOverlay({ variant = "intro", onDone, ready = true, inline =
     : { position: "fixed", inset: 0, zIndex: 4000, background: BG, display: "flex", alignItems: "center", justifyContent: "center", opacity: leaving ? 0 : 1, transition: "opacity .3s ease", paddingTop: "env(safe-area-inset-top)", paddingBottom: "env(safe-area-inset-bottom)" };
   return (
     <div style={style} onClick={() => !inline && setSkipped(true)} role="presentation" data-variant={variant}>
-      <div style={{ width: "100%", maxWidth: inline ? "none" : 960, aspectRatio: inline ? undefined : `${W} / ${H}`, height: inline ? "100%" : undefined }}>
-        <Scene t={skipped ? INTRO_DURATION : t} logo={logo} />
-      </div>
+      {splash && img && !skipped && t < FILM_HIT ? (
+        <Film t={t} img={img} />
+      ) : (
+        <div style={{ width: "100%", maxWidth: inline ? "none" : 960, aspectRatio: `${W} / ${H}` }}>
+          <LogoForm u={skipped ? 1.2 : splash ? Math.max(0, t - FILM_HIT) : t} logo={logo} loading={!splash} />
+        </div>
+      )}
     </div>
   );
 }
