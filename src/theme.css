@@ -1,0 +1,8 @@
+/* Tema Coach Stats: superfici scure, bordi sottili, accento ambra */
+:root { color-scheme: dark; }
+body { background: #090D16; color: #EAF0F8; font-family: Inter, sans-serif; font-variant-numeric: tabular-nums; }
+input, select, textarea { background-color: #0D1320; color: #EAF0F8; border: 1px solid #2A3547; border-radius: 8px; }
+button { transition: filter .15s; }
+button:hover:not(:disabled) { filter: brightness(1.15); }
+button:disabled { opacity: .55; cursor: default; }
+::-webkit-scrollbar-thumb { background: #2A3547 !important; }

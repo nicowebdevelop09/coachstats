@@ -2,12 +2,12 @@ import React, { useState, useEffect } from "react";
 import { LEGAL } from "./legalConfig";
 
 const C = {
-  bg: "#0f2318",
-  card: "#152e21",
-  line: "#2c4a37",
-  text: "#cfe0d4",
-  muted: "#8fab9a",
-  white: "#f5f3ee",
+  bg: "#0D1320",
+  card: "#111827",
+  line: "#243044",
+  text: "#C9D4E5",
+  muted: "#8C9AB0",
+  white: "#EAF0F8",
   amber: "#e8a33d",
   green: "#3fae68",
 };
@@ -288,7 +288,7 @@ export function LegalPage({ page, onBack }) {
         .lg li { margin: 6px 0; }
         .lg a { color: ${C.amber}; }
         .lg-tab { padding: 8px 12px; border-radius: 8px; font-size: 13px; font-weight: 600; text-decoration: none; border: 1px solid ${C.line}; color: ${C.text}; white-space: nowrap; }
-        .lg-tab.on { background: ${C.amber}; color: #152e21; border-color: ${C.amber}; }
+        .lg-tab.on { background: ${C.amber}; color: #111827; border-color: ${C.amber}; }
       `}</style>
       <header
         style={{
@@ -332,14 +332,14 @@ export function LegalPage({ page, onBack }) {
 
 /* ---------- link legali sempre visibili (sito e app) ---------- */
 export function LegalFooter({ version }) {
-  const a = { color: "#8fab9a", fontSize: 12, textDecoration: "none" };
+  const a = { color: "#8C9AB0", fontSize: 12, textDecoration: "none" };
   return (
-    <footer style={{ borderTop: "1px solid #2c4a37", background: "#0f2318", padding: "12px 20px", paddingBottom: "max(12px, env(safe-area-inset-bottom))", display: "flex", gap: 16, flexWrap: "wrap", justifyContent: "center", fontFamily: "'Inter', sans-serif" }}>
+    <footer style={{ borderTop: "1px solid #243044", background: "#0D1320", padding: "12px 20px", paddingBottom: "max(12px, env(safe-area-inset-bottom))", display: "flex", gap: 16, flexWrap: "wrap", justifyContent: "center", fontFamily: "'Inter', sans-serif" }}>
       <a href="#/privacy" style={a}>Privacy</a>
       <a href="#/cookie" style={a}>Cookie</a>
       <a href="#/termini" style={a}>Termini</a>
       <a href="#/cookie" style={a} onClick={(e) => { e.preventDefault(); openCookieNotice(); }}>Gestisci cookie</a>
-      {version && <span style={{ ...a, color: "#6d8a78" }}>v{version}</span>}
+      {version && <span style={{ ...a, color: "#6B7890" }}>v{version}</span>}
     </footer>
   );
 }
@@ -408,7 +408,7 @@ export function CookieBanner() {
           </a>
           .
         </p>
-        <button onClick={close} style={{ padding: "11px 22px", borderRadius: 9, border: "none", background: C.amber, color: "#152e21", fontWeight: 700, fontSize: 14 }}>
+        <button onClick={close} style={{ padding: "11px 22px", borderRadius: 9, border: "none", background: C.amber, color: "#111827", fontWeight: 700, fontSize: 14 }}>
           Ho capito
         </button>
       </div>

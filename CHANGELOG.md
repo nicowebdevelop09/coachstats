@@ -1,5 +1,15 @@
 # Changelog
 
+## 4.18 — 2026-12-29
+- Premium: statistiche di squadra e di ogni giocatore per stagione e mese, con grafici di evoluzione, mappa dei tiri, PDF ed Excel (nella schermata Storico).
+
+## 4.17 — 2026-12-29
+- Nuovo riepilogo di fine partita (calcio e basket): punteggio, percentuali, mappa dei tiri, zone e giocatori, con esportazione PDF.
+- Excel riorganizzato in fogli: Riepilogo, Giocatori, Zone, Periodi, Tiri, Eventi.
+- APK: PDF ed Excel si salvano o condividono dalla finestra di Android.
+- Nuova palette scura blu notte e ambra nelle schermate.
+- Tiro libero registrato sulla lunetta corretta.
+
 ## 4.16 — 2026-12-26
 - Vercel: configurazione esplicita per pubblicare solo le API (nessuna build del sito).
 

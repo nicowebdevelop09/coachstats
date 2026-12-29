@@ -6,12 +6,12 @@ import { APK_URL } from "./brand";
 
 const C = {
   bg: "#090D16",
-  bg2: "#122820",
-  card: "#152e21",
-  line: "#2c4a37",
-  text: "#cfe0d4",
-  muted: "#8fab9a",
-  white: "#f5f3ee",
+  bg2: "#0F1625",
+  card: "#111827",
+  line: "#243044",
+  text: "#C9D4E5",
+  muted: "#8C9AB0",
+  white: "#EAF0F8",
   amber: "#e8a33d",
   green: "#3fae68",
   red: "#c1443b",
@@ -54,7 +54,7 @@ function Phone({ name, children, label }) {
           width: 240,
           height: 480,
           margin: "0 auto",
-          background: "#0a1a12",
+          background: "#090D16",
           border: "3px solid #284636",
           borderRadius: 32,
           padding: 7,
@@ -63,7 +63,7 @@ function Phone({ name, children, label }) {
           overflow: "hidden",
         }}
       >
-        <div style={{ position: "absolute", top: 9, left: "50%", transform: "translateX(-50%)", width: 64, height: 6, borderRadius: 4, background: "#1c3e2c", zIndex: 2 }} />
+        <div style={{ position: "absolute", top: 9, left: "50%", transform: "translateX(-50%)", width: 64, height: 6, borderRadius: 4, background: "#172033", zIndex: 2 }} />
         <div style={{ width: "100%", height: "100%", borderRadius: 24, overflow: "hidden", background: C.bg2, position: "relative" }}>
           {imgOk && (
             <img
@@ -83,7 +83,7 @@ function Phone({ name, children, label }) {
 
 const mTitle = { fontFamily: anton, fontSize: 17, color: C.white, letterSpacing: 0.4 };
 const mCard = { background: C.card, border: `1px solid ${C.line}`, borderRadius: 9, padding: "8px 9px" };
-const mBtn = (bg, color = "#0f2318") => ({ background: bg, color, borderRadius: 6, padding: "4px 7px", fontSize: 9, fontWeight: 700, border: bg === "transparent" ? `1px solid ${C.line}` : "none" });
+const mBtn = (bg, color = "#0D1320") => ({ background: bg, color, borderRadius: 6, padding: "4px 7px", fontSize: 9, fontWeight: 700, border: bg === "transparent" ? `1px solid ${C.line}` : "none" });
 
 function MockMatch() {
   const dots = [
@@ -125,7 +125,7 @@ export default function Landing({ onLogin, onSignup, version }) {
   const wrap = { maxWidth: 1040, margin: "0 auto", padding: "0 24px" };
   const sec = { ...wrap, padding: "96px 24px" };
   const h2 = { fontFamily: anton, fontWeight: 400, fontSize: "clamp(28px, 4.5vw, 38px)", color: C.white, margin: "0 0 40px", lineHeight: 1.1 };
-  const primary = { padding: "14px 26px", borderRadius: 8, border: "none", background: C.amber, color: "#152e21", fontWeight: 700, fontSize: 15 };
+  const primary = { padding: "14px 26px", borderRadius: 8, border: "none", background: C.amber, color: "#111827", fontWeight: 700, fontSize: 15 };
   const text = { background: "none", border: "none", color: C.text, fontSize: 14, padding: "10px 6px" };
 
   return (

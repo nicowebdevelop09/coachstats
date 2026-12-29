@@ -14,6 +14,10 @@ import {
 } from "firebase/auth";
 import { doc, getDoc, setDoc, onSnapshot, serverTimestamp, deleteDoc } from "firebase/firestore";
 import * as XLSX from "xlsx";
+import { buildWorkbook } from "./report";
+import { saveFile } from "./saveFile";
+import ReportView from "./ReportView.jsx";
+import StatsView from "./StatsView.jsx";
 import courtBasketballImg from "./assets/court-basketball.png";
 import { Capacitor } from "@capacitor/core";
 import { FirebaseAuthentication } from "@capacitor-firebase/authentication";
@@ -193,7 +197,7 @@ const OPP_SCORE_CFG = {
 };
 
 // fixed court position of the free-throw spot (matches the circle drawn in CourtLines), in % of the surface
-const FT_SPOT = { x: 50, y: 75 };
+const FT_SPOT = { x: 50, y: 53 };
 
 const fmt = (secs) => {
   const m = Math.floor(secs / 60)
@@ -208,103 +212,8 @@ const fmt = (secs) => {
 const pad2 = (n) => n.toString().padStart(2, "0");
 const dateStr = (d) => `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`;
 const timeStr = (d) => `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
-function generateReportWorkbook(team, match, players, ourScore) {
-  const isSoccer = team.sport === "soccer";
-  const madeKeys = isSoccer ? ["ON_TARGET", "GOAL"] : ["M2", "M3", "FT"];
-
-  const rows = [];
-  rows.push(["COACH STATS — REPORT PARTITA"]);
-  rows.push(["PARTITA", `${team.name} vs ${match.opponent || "Avversario"}`]);
-  rows.push(["CAMPIONATO", team.league || "-"]);
-  rows.push(["SPORT", isSoccer ? "Calcio" : "Basket"]);
-  rows.push(["STATO", match.matchEnded ? "CONCLUSA" : "IN CORSO"]);
-  rows.push(["RISULTATO FINALE", `${ourScore} - ${match.opponentGoals || 0}`]);
-  rows.push(["DATA", match.matchDate || "-"]);
-  rows.push(["ORA INIZIO", match.startTime || "-"]);
-  rows.push(["ORA FINE", match.endTime || "-"]);
-  rows.push([]);
-
-  rows.push(["STATISTICHE COMPRENSIVE PER GIOCATORI"]);
-  const header = isSoccer
-    ? [
-        "Numero", "Nome", "Ruolo", "Stato", "Minuti Giocati",
-        "Tiri Totali", "Tiri Fuori", "Tiri in Porta", "Gol", "Shot Accuracy",
-        "Assist", "Parate", "Gol Subiti (portiere)",
-        "Palle Recuperate", "Palle Perse", "Falli Commessi", "Falli Subiti",
-        "Ammonizioni", "Espulsioni",
-      ]
-    : [
-        "Numero", "Nome", "Ruolo", "Stato", "Minuti Giocati",
-        "2pt Segnati", "2pt Sbagliati", "3pt Segnati", "3pt Sbagliati", "Liberi Segnati",
-        "Tiri Totali", "Shot Accuracy", "Punti Totali",
-        "Palle Recuperate", "Palle Perse", "Falli Commessi", "Falli Subiti",
-      ];
-  rows.push(header);
-  sortPlayers(players, team.sport).forEach((p) => {
-    const total = Object.values(p.shots).reduce((a, b) => a + b, 0);
-    const made = madeKeys.reduce((a, k) => a + (p.shots[k] || 0), 0);
-    const pct = total ? Math.round((made / total) * 100) : 0;
-    const minutes = Math.round(p.secondsPlayed / 60);
-    const status = p.onPitch ? "In Campo" : "Panchina";
-    const isKeeper = isSoccer && p.position === "Portiere";
-    const concededByThisKeeper = isKeeper
-      ? (match.events || []).filter((ev) => ev.type === "Gol Subito" && ev.player === p.name).length
-      : "";
-    rows.push(
-      isSoccer
-        ? [
-            p.number, p.name, p.position, status, minutes,
-            total, p.shots.WIDE || 0, p.shots.ON_TARGET || 0, p.shots.GOAL || 0, `${pct}%`,
-            p.assists || 0, isKeeper ? p.saves || 0 : "", concededByThisKeeper,
-            p.ballsRecovered, p.ballsLost, p.foulsCommitted, p.foulsSuffered,
-            p.yellow, p.red,
-          ]
-        : [
-            p.number, p.name, p.position, status, minutes,
-            p.shots.M2 || 0, p.shots.X2 || 0, p.shots.M3 || 0, p.shots.X3 || 0, p.shots.FT || 0,
-            total, `${pct}%`, (p.shots.M2 || 0) * 2 + (p.shots.M3 || 0) * 3 + (p.shots.FT || 0),
-            p.ballsRecovered, p.ballsLost, p.foulsCommitted, p.foulsSuffered,
-          ]
-    );
-  });
-  rows.push([]);
-
-  rows.push(["TIRI REGISTRATI (posizione sul campo)"]);
-  rows.push(["#", "Giocatore", "Esito", "Periodo", "Posizione X (%)", "Posizione Y (%)"]);
-  const shotTypeLabel = {};
-  (SPORTS[team.sport].shotTypes || []).forEach((st) => (shotTypeLabel[st.id] = st.label));
-  Object.assign(shotTypeLabel, { SAVE: "Parata", CONCEDED: "Gol subito" });
-  const playerNameById = {};
-  players.forEach((p) => (playerNameById[p.id] = `#${p.number} ${p.name}`));
-  (match.shotEvents || []).forEach((ev, i) => {
-    rows.push([i + 1, playerNameById[ev.playerId] || "-", shotTypeLabel[ev.type] || ev.type, ev.periodId || "-", Math.round(ev.x), Math.round(ev.y)]);
-  });
-  rows.push([]);
-
-  rows.push(["CRONOLOGIA E SEQUENZA CRONOLOGICA DEGLI EVENTI"]);
-  rows.push(["Minuto", "Secondo", "Evento", "Giocatore", "Dettagli"]);
-  (match.events || []).forEach((ev) => {
-    rows.push([ev.minute, ev.second, ev.type, ev.player, ev.details || ""]);
-  });
-
-  const ws = XLSX.utils.aoa_to_sheet(rows);
-  ws["!cols"] = header.map(() => ({ wch: 16 }));
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, "Report");
-  return wb;
-}
-
 function downloadWorkbook(filename, wb) {
-  const wbout = XLSX.write(wb, { bookType: "xlsx", type: "array" });
-  const blob = new Blob([wbout], { type: "application/octet-stream" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  return saveFile(filename, XLSX.write(wb, { bookType: "xlsx", type: "base64" }), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
 }
 
 /* ---------------- dati coach su Firestore ---------------- */
@@ -716,14 +625,14 @@ function AppInner({ onAuthReady }) {
   };
 
   return (
-    <div className="cs-root" style={{ minHeight: "100vh", background: "#122820", fontFamily: "'Inter', sans-serif" }}>
+    <div className="cs-root" style={{ minHeight: "100vh", background: "#0F1625", fontFamily: "'Inter', sans-serif" }}>
       <style>{`
         * { box-sizing: border-box; }
         ${FONT_IMPORT}
         html, body { margin:0; }
         body { -webkit-tap-highlight-color: transparent; overscroll-behavior-y: none; }
         ::-webkit-scrollbar { width: 8px; height:8px; }
-        ::-webkit-scrollbar-thumb { background:#3a5c46; border-radius:4px; }
+        ::-webkit-scrollbar-thumb { background:#33415A; border-radius:4px; }
         button { font-family: inherit; cursor:pointer; touch-action: manipulation; }
         button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #e8a33d; outline-offset:2px; }
         input, select { touch-action: manipulation; }
@@ -759,9 +668,9 @@ function AppInner({ onAuthReady }) {
       `}</style>
 
       {checkoutMsg && (
-        <div style={{ background: "#e8a33d", color: "#152e21", padding: "10px 16px", fontSize: 13.5, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+        <div style={{ background: "#e8a33d", color: "#111827", padding: "10px 16px", fontSize: 13.5, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
           <span>{checkoutMsg}</span>
-          <button onClick={() => setCheckoutMsg("")} style={{ background: "transparent", border: "1px solid #152e21", color: "#152e21", borderRadius: 7, padding: "4px 10px", fontWeight: 700 }}>
+          <button onClick={() => setCheckoutMsg("")} style={{ background: "transparent", border: "1px solid #111827", color: "#111827", borderRadius: 7, padding: "4px 10px", fontWeight: 700 }}>
             Chiudi
           </button>
         </div>
@@ -868,17 +777,17 @@ function AdminScreen({ onBack }) {
       <button onClick={onBack} style={backBtnStyle}>
         ← Account
       </button>
-      <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 32, color: "#f5f3ee", margin: "14px 0 18px" }}>
+      <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 32, color: "#EAF0F8", margin: "14px 0 18px" }}>
         CODICI <span style={{ color: "#e8a33d" }}>PREPAGATI</span>
       </div>
       {err && <div style={{ color: "#e8867a", background: "#2e1712", border: "1px solid #5c2e26", borderRadius: 8, padding: "8px 12px", fontSize: 13, marginBottom: 14 }}>{err}</div>}
-              <div style={{ background: "#1c2e1e", border: "1px solid #3fae68", borderRadius: 12, padding: "16px 18px", marginBottom: 20 }}>
+              <div style={{ background: "#1A2233", border: "1px solid #3fae68", borderRadius: 12, padding: "16px 18px", marginBottom: 20 }}>
           <div style={{ color: "#3fae68", fontWeight: 700, fontSize: 14, marginBottom: 10 }}>Genera codici prepagati</div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
             <select
               value={adminPlan}
               onChange={(e) => setAdminPlan(e.target.value)}
-              style={{ padding: "9px 10px", borderRadius: 8, border: "1px solid #3a5c46", background: "#0f2318", color: "#f5f3ee", fontSize: 13 }}
+              style={{ padding: "9px 10px", borderRadius: 8, border: "1px solid #33415A", background: "#0D1320", color: "#EAF0F8", fontSize: 13 }}
             >
               <option value="pro">Pro</option>
               <option value="premium">Premium</option>
@@ -886,7 +795,7 @@ function AdminScreen({ onBack }) {
             <select
               value={adminCycle}
               onChange={(e) => setAdminCycle(e.target.value)}
-              style={{ padding: "9px 10px", borderRadius: 8, border: "1px solid #3a5c46", background: "#0f2318", color: "#f5f3ee", fontSize: 13 }}
+              style={{ padding: "9px 10px", borderRadius: 8, border: "1px solid #33415A", background: "#0D1320", color: "#EAF0F8", fontSize: 13 }}
             >
               <option value="monthly">1 mese</option>
               <option value="annual">1 anno</option>
@@ -897,29 +806,29 @@ function AdminScreen({ onBack }) {
               max={50}
               value={adminQty}
               onChange={(e) => setAdminQty(Math.min(50, Math.max(1, parseInt(e.target.value, 10) || 1)))}
-              style={{ width: 70, padding: "9px 10px", borderRadius: 8, border: "1px solid #3a5c46", background: "#0f2318", color: "#f5f3ee", fontSize: 13 }}
+              style={{ width: 70, padding: "9px 10px", borderRadius: 8, border: "1px solid #33415A", background: "#0D1320", color: "#EAF0F8", fontSize: 13 }}
             />
             <input
               value={adminNote}
               onChange={(e) => setAdminNote(e.target.value)}
               placeholder="Nota (es. nome cliente)"
-              style={{ flex: "1 1 160px", padding: "9px 10px", borderRadius: 8, border: "1px solid #3a5c46", background: "#0f2318", color: "#f5f3ee", fontSize: 13 }}
+              style={{ flex: "1 1 160px", padding: "9px 10px", borderRadius: 8, border: "1px solid #33415A", background: "#0D1320", color: "#EAF0F8", fontSize: 13 }}
             />
             <button
               disabled={adminBusy}
               onClick={generateCodes}
-              style={{ padding: "9px 16px", borderRadius: 8, border: "none", background: "#e8a33d", color: "#152e21", fontWeight: 700, fontSize: 13 }}
+              style={{ padding: "9px 16px", borderRadius: 8, border: "none", background: "#e8a33d", color: "#111827", fontWeight: 700, fontSize: 13 }}
             >
               {adminBusy ? "Genero…" : "Genera"}
             </button>
           </div>
 
           {generatedCodes.length > 0 && (
-            <div style={{ background: "#0f2318", borderRadius: 8, padding: 12, marginBottom: 10 }}>
-              <div style={{ color: "#8fab9a", fontSize: 11.5, marginBottom: 6 }}>Codici generati (copiali prima di uscire, non verranno mostrati di nuovo qui):</div>
+            <div style={{ background: "#0D1320", borderRadius: 8, padding: 12, marginBottom: 10 }}>
+              <div style={{ color: "#8C9AB0", fontSize: 11.5, marginBottom: 6 }}>Codici generati (copiali prima di uscire, non verranno mostrati di nuovo qui):</div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
                 {generatedCodes.map((c) => (
-                  <span key={c} style={{ fontFamily: "'Space Mono', monospace", background: "#152e21", border: "1px solid #3a5c46", borderRadius: 6, padding: "5px 9px", color: "#e8a33d", fontSize: 12.5 }}>
+                  <span key={c} style={{ fontFamily: "'Space Mono', monospace", background: "#111827", border: "1px solid #33415A", borderRadius: 6, padding: "5px 9px", color: "#e8a33d", fontSize: 12.5 }}>
                     {c}
                   </span>
                 ))}
@@ -927,12 +836,12 @@ function AdminScreen({ onBack }) {
             </div>
           )}
 
-          <button onClick={loadHistory} style={{ background: "none", border: "none", color: "#8fab9a", fontSize: 12, textDecoration: "underline", padding: 0 }}>
+          <button onClick={loadHistory} style={{ background: "none", border: "none", color: "#8C9AB0", fontSize: 12, textDecoration: "underline", padding: 0 }}>
             {historyOpen ? "Aggiorna storico codici" : "Vedi storico codici generati"}
           </button>
           {historyOpen && (
             <div style={{ marginTop: 10, maxHeight: 220, overflowY: "auto", display: "grid", gap: 6 }}>
-              {codeHistory.length === 0 && <div style={{ color: "#6d8a78", fontSize: 12 }}>Nessun codice generato finora.</div>}
+              {codeHistory.length === 0 && <div style={{ color: "#6B7890", fontSize: 12 }}>Nessun codice generato finora.</div>}
               {codeHistory.map((c) => (
                 <div
                   key={c.code}
@@ -941,8 +850,8 @@ function AdminScreen({ onBack }) {
                     justifyContent: "space-between",
                     gap: 8,
                     fontSize: 12,
-                    color: c.used ? "#6d8a78" : "#cfe0d4",
-                    borderBottom: "1px solid #2c4a37",
+                    color: c.used ? "#6B7890" : "#C9D4E5",
+                    borderBottom: "1px solid #243044",
                     paddingBottom: 5,
                     flexWrap: "wrap",
                   }}
@@ -1051,11 +960,11 @@ function PlansScreen({ billing, onBack }) {
       <button onClick={onBack} style={backBtnStyle}>
         ← Squadre
       </button>
-      <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 30, color: "#f5f3ee", margin: "10px 0 4px" }}>
+      <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 30, color: "#EAF0F8", margin: "10px 0 4px" }}>
         SCEGLI IL TUO <span style={{ color: "#e8a33d" }}>PIANO</span>
       </div>
-      <div style={{ color: "#8fab9a", fontSize: 13.5, marginBottom: 20 }}>
-        Piano attuale: <strong style={{ color: "#f5f3ee" }}>{PLAN_LABELS[billing.plan]}</strong>
+      <div style={{ color: "#8C9AB0", fontSize: 13.5, marginBottom: 20 }}>
+        Piano attuale: <strong style={{ color: "#EAF0F8" }}>{PLAN_LABELS[billing.plan]}</strong>
         {billing.plan !== "base" && billing.subscriptionStatus && ` · stato: ${billing.subscriptionStatus}`}
       </div>
 
@@ -1063,13 +972,13 @@ function PlansScreen({ billing, onBack }) {
         <button
           disabled={busyPlan === "manage"}
           onClick={manageBilling}
-          style={{ marginBottom: 20, padding: "10px 16px", borderRadius: 8, border: "1px solid #3a5c46", background: "transparent", color: "#cfe0d4", fontSize: 13, fontWeight: 700 }}
+          style={{ marginBottom: 20, padding: "10px 16px", borderRadius: 8, border: "1px solid #33415A", background: "transparent", color: "#C9D4E5", fontSize: 13, fontWeight: 700 }}
         >
           {busyPlan === "manage" ? "Apertura…" : "Gestisci abbonamento (fattura, disdetta, metodo di pagamento)"}
         </button>
       )}
 
-      <div style={{ display: "inline-flex", gap: 4, background: "#0f2318", borderRadius: 10, padding: 4, marginBottom: 22 }}>
+      <div style={{ display: "inline-flex", gap: 4, background: "#0D1320", borderRadius: 10, padding: 4, marginBottom: 22 }}>
         {[
           { id: "monthly", label: "Mensile" },
           { id: "annual", label: "Annuale (risparmi 2 mesi)" },
@@ -1082,7 +991,7 @@ function PlansScreen({ billing, onBack }) {
               borderRadius: 7,
               border: "none",
               background: cycle === c.id ? "#e8a33d" : "transparent",
-              color: cycle === c.id ? "#152e21" : "#8fab9a",
+              color: cycle === c.id ? "#111827" : "#8C9AB0",
               fontWeight: 700,
               fontSize: 13,
             }}
@@ -1099,8 +1008,8 @@ function PlansScreen({ billing, onBack }) {
       )}
 
       {/* RISCATTA CODICE PREPAGATO — per chi ha pagato in contanti */}
-      <div style={{ background: "#152e21", border: "1px solid #2c4a37", borderRadius: 12, padding: "16px 18px", marginBottom: 22 }}>
-        <div style={{ color: "#f5f3ee", fontWeight: 700, fontSize: 14, marginBottom: 8 }}>Hai un codice prepagato?</div>
+      <div style={{ background: "#111827", border: "1px solid #243044", borderRadius: 12, padding: "16px 18px", marginBottom: 22 }}>
+        <div style={{ color: "#EAF0F8", fontWeight: 700, fontSize: 14, marginBottom: 8 }}>Hai un codice prepagato?</div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <input
             value={redeemInput}
@@ -1110,9 +1019,9 @@ function PlansScreen({ billing, onBack }) {
               flex: "1 1 220px",
               padding: "10px 12px",
               borderRadius: 8,
-              border: "1px solid #3a5c46",
-              background: "#0f2318",
-              color: "#f5f3ee",
+              border: "1px solid #33415A",
+              background: "#0D1320",
+              color: "#EAF0F8",
               fontFamily: "'Space Mono', monospace",
               fontSize: 13,
             }}
@@ -1120,12 +1029,12 @@ function PlansScreen({ billing, onBack }) {
           <button
             disabled={redeemBusy || !redeemInput.trim()}
             onClick={redeem}
-            style={{ padding: "10px 18px", borderRadius: 8, border: "none", background: "#3fae68", color: "#0f2318", fontWeight: 700, fontSize: 13 }}
+            style={{ padding: "10px 18px", borderRadius: 8, border: "none", background: "#3fae68", color: "#0D1320", fontWeight: 700, fontSize: 13 }}
           >
             {redeemBusy ? "Verifica…" : "Attiva"}
           </button>
         </div>
-        {redeemMsg && <div style={{ color: "#cfe0d4", fontSize: 12.5, marginTop: 8 }}>{redeemMsg}</div>}
+        {redeemMsg && <div style={{ color: "#C9D4E5", fontSize: 12.5, marginTop: 8 }}>{redeemMsg}</div>}
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 14 }}>
@@ -1136,41 +1045,41 @@ function PlansScreen({ billing, onBack }) {
             <div
               key={p.id}
               style={{
-                background: "#152e21",
-                border: isCurrent ? "2px solid #e8a33d" : "1px solid #2c4a37",
+                background: "#111827",
+                border: isCurrent ? "2px solid #e8a33d" : "1px solid #243044",
                 borderRadius: 14,
                 padding: "20px 18px",
                 display: "flex",
                 flexDirection: "column",
               }}
             >
-              <div style={{ color: "#f5f3ee", fontWeight: 700, fontSize: 18, marginBottom: 2 }}>{p.name}</div>
-              <div style={{ color: "#8fab9a", fontSize: 12.5, marginBottom: 14 }}>{p.tagline}</div>
+              <div style={{ color: "#EAF0F8", fontWeight: 700, fontSize: 18, marginBottom: 2 }}>{p.name}</div>
+              <div style={{ color: "#8C9AB0", fontSize: 12.5, marginBottom: 14 }}>{p.tagline}</div>
               <div style={{ color: "#e8a33d", fontFamily: "'Space Mono', monospace", fontSize: 28, fontWeight: 700, marginBottom: 4 }}>
                 {price === 0 ? "Gratis" : `€${price}`}
-                {price !== 0 && <span style={{ fontSize: 13, color: "#8fab9a", fontWeight: 400 }}>{cycle === "monthly" ? "/mese" : "/anno"}</span>}
+                {price !== 0 && <span style={{ fontSize: 13, color: "#8C9AB0", fontWeight: 400 }}>{cycle === "monthly" ? "/mese" : "/anno"}</span>}
               </div>
               <div style={{ display: "grid", gap: 7, margin: "14px 0 18px" }}>
                 {p.features.map((f) => (
-                  <div key={f} style={{ color: "#cfe0d4", fontSize: 12.5, display: "flex", gap: 7 }}>
+                  <div key={f} style={{ color: "#C9D4E5", fontSize: 12.5, display: "flex", gap: 7 }}>
                     <span style={{ color: "#3fae68" }}>✓</span> {f}
                   </div>
                 ))}
               </div>
               <div style={{ marginTop: "auto" }}>
                 {isCurrent ? (
-                  <div style={{ textAlign: "center", padding: "10px 0", borderRadius: 8, border: "1px solid #3a5c46", color: "#8fab9a", fontSize: 13, fontWeight: 700 }}>
+                  <div style={{ textAlign: "center", padding: "10px 0", borderRadius: 8, border: "1px solid #33415A", color: "#8C9AB0", fontSize: 13, fontWeight: 700 }}>
                     Piano attuale
                   </div>
                 ) : p.id === "base" ? (
-                  <div style={{ textAlign: "center", padding: "10px 0", color: "#6d8a78", fontSize: 12 }}>
+                  <div style={{ textAlign: "center", padding: "10px 0", color: "#6B7890", fontSize: 12 }}>
                     Passa a un piano superiore per sbloccare altre funzioni
                   </div>
                 ) : (
                   <button
                     disabled={busyPlan === p.id}
                     onClick={() => subscribe(p.id)}
-                    style={{ width: "100%", padding: "11px 0", borderRadius: 8, border: "none", background: "#e8a33d", color: "#152e21", fontWeight: 700, fontSize: 13.5 }}
+                    style={{ width: "100%", padding: "11px 0", borderRadius: 8, border: "none", background: "#e8a33d", color: "#111827", fontWeight: 700, fontSize: 13.5 }}
                   >
                     {busyPlan === p.id ? "Apertura pagamento…" : `Passa a ${p.name}`}
                   </button>
@@ -1192,8 +1101,8 @@ function FullscreenMsg({ text }) {
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        background: "#122820",
-        color: "#f5f3ee",
+        background: "#0F1625",
+        color: "#EAF0F8",
         fontFamily: "'Inter', sans-serif",
       }}
     >
@@ -1222,18 +1131,18 @@ function AgeFields({ birth, setBirth, accepted, setAccepted }) {
   const tooYoung = age !== null && age < MIN_AGE;
   return (
     <>
-      <label style={{ color: "#cfe0d4", fontSize: 12, fontWeight: 600, letterSpacing: 0.5 }}>DATA DI NASCITA</label>
+      <label style={{ color: "#C9D4E5", fontSize: 12, fontWeight: 600, letterSpacing: 0.5 }}>DATA DI NASCITA</label>
       <input
         type="date"
         value={birth}
         max={todayIso()}
         onChange={(e) => setBirth(e.target.value)}
-        style={{ width: "100%", marginTop: 8, marginBottom: 6, padding: "12px 14px", borderRadius: 10, border: `1px solid ${tooYoung ? "#c1443b" : "#3a5c46"}`, background: "#0f2318", color: "#f5f3ee", fontSize: 15 }}
+        style={{ width: "100%", marginTop: 8, marginBottom: 6, padding: "12px 14px", borderRadius: 10, border: `1px solid ${tooYoung ? "#c1443b" : "#33415A"}`, background: "#0D1320", color: "#EAF0F8", fontSize: 15 }}
       />
-      <div style={{ fontSize: 12, color: tooYoung ? "#e8867a" : "#6d8a78", marginBottom: 14 }}>
+      <div style={{ fontSize: 12, color: tooYoung ? "#e8867a" : "#6B7890", marginBottom: 14 }}>
         {tooYoung ? `Devi avere almeno ${MIN_AGE} anni per usare Coach Stats.` : `Il servizio è riservato a chi ha almeno ${MIN_AGE} anni.`}
       </div>
-      <label style={{ display: "flex", gap: 10, alignItems: "flex-start", marginBottom: 16, color: "#cfe0d4", fontSize: 12.5, lineHeight: 1.5, cursor: "pointer" }}>
+      <label style={{ display: "flex", gap: 10, alignItems: "flex-start", marginBottom: 16, color: "#C9D4E5", fontSize: 12.5, lineHeight: 1.5, cursor: "pointer" }}>
         <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} style={{ marginTop: 2, width: 18, height: 18, accentColor: "#e8a33d", flexShrink: 0 }} />
         <span>
           Dichiaro di avere almeno {MIN_AGE} anni e accetto i{" "}
@@ -1264,12 +1173,12 @@ export function LoginScreen({ initialMode = "signin", onBack, onSignIn, onSignUp
     marginBottom: 16,
     padding: "12px 14px",
     borderRadius: 10,
-    border: "1px solid #3a5c46",
-    background: "#0f2318",
-    color: "#f5f3ee",
+    border: "1px solid #33415A",
+    background: "#0D1320",
+    color: "#EAF0F8",
     fontSize: 15,
   };
-  const labelStyle = { color: "#cfe0d4", fontSize: 12, fontWeight: 600, letterSpacing: 0.5 };
+  const labelStyle = { color: "#C9D4E5", fontSize: 12, fontWeight: 600, letterSpacing: 0.5 };
 
   // controlla età e consenso (solo in registrazione); ritorna i dati da salvare oppure null
   const checkAge = () => {
@@ -1307,7 +1216,7 @@ export function LoginScreen({ initialMode = "signin", onBack, onSignIn, onSignUp
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        background: "radial-gradient(circle at 30% 20%, #1c3e2c 0%, #0f2318 65%, #0a1a12 100%)",
+        background: "radial-gradient(circle at 30% 20%, #172033 0%, #0D1320 65%, #090D16 100%)",
         fontFamily: "'Inter', sans-serif",
         padding: 20,
       }}
@@ -1315,8 +1224,8 @@ export function LoginScreen({ initialMode = "signin", onBack, onSignIn, onSignUp
       <style>{`${FONT_IMPORT}`}</style>
       <div
         style={{
-          background: "#152e21",
-          border: "1px solid #2c4a37",
+          background: "#111827",
+          border: "1px solid #243044",
           borderRadius: 16,
           padding: "32px 28px",
           width: 400,
@@ -1325,19 +1234,19 @@ export function LoginScreen({ initialMode = "signin", onBack, onSignIn, onSignUp
         }}
       >
         {onBack && (
-          <button onClick={onBack} style={{ background: "none", border: "none", color: "#8fab9a", fontSize: 13, padding: 0, marginBottom: 14 }}>
+          <button onClick={onBack} style={{ background: "none", border: "none", color: "#8C9AB0", fontSize: 13, padding: 0, marginBottom: 14 }}>
             ← Torna al sito
           </button>
         )}
         <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 4 }}>
           <img src="/favicon.png" alt="" width="40" height="40" style={{ borderRadius: 9 }} />
-          <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 38, letterSpacing: 1, color: "#f5f3ee", lineHeight: 1 }}>
+          <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 38, letterSpacing: 1, color: "#EAF0F8", lineHeight: 1 }}>
             COACH<span style={{ color: "#e8a33d" }}>STATS</span>
           </div>
         </div>
-        <div style={{ color: "#9db8a8", fontSize: 13, marginBottom: 22 }}>Traccia le prestazioni dei tuoi giocatori, partita dopo partita.</div>
+        <div style={{ color: "#9AA8BF", fontSize: 13, marginBottom: 22 }}>Traccia le prestazioni dei tuoi giocatori, partita dopo partita.</div>
 
-        <div style={{ display: "flex", gap: 6, marginBottom: 20, background: "#0f2318", borderRadius: 10, padding: 4 }}>
+        <div style={{ display: "flex", gap: 6, marginBottom: 20, background: "#0D1320", borderRadius: 10, padding: 4 }}>
           {[
             { id: "signin", label: "Accedi" },
             { id: "signup", label: "Registrati" },
@@ -1354,7 +1263,7 @@ export function LoginScreen({ initialMode = "signin", onBack, onSignIn, onSignUp
                 borderRadius: 7,
                 border: "none",
                 background: mode === m.id ? "#e8a33d" : "transparent",
-                color: mode === m.id ? "#152e21" : "#8fab9a",
+                color: mode === m.id ? "#111827" : "#8C9AB0",
                 fontWeight: 700,
                 fontSize: 13,
               }}
@@ -1404,7 +1313,7 @@ export function LoginScreen({ initialMode = "signin", onBack, onSignIn, onSignUp
             <label style={labelStyle}>SPORT CHE ALLENI (FACOLTATIVO)</label>
             <div style={{ display: "flex", gap: 6, margin: "8px 0 16px" }}>
               {[["soccer", "Calcio"], ["basketball", "Basket"], ["both", "Entrambi"]].map(([id, l]) => (
-                <button key={id} type="button" onClick={() => setSport(sport === id ? "" : id)} style={{ flex: 1, padding: "9px 0", borderRadius: 8, border: sport === id ? "1px solid #e8a33d" : "1px solid #3a5c46", background: sport === id ? "#2a3d24" : "transparent", color: "#f5f3ee", fontSize: 13 }}>
+                <button key={id} type="button" onClick={() => setSport(sport === id ? "" : id)} style={{ flex: 1, padding: "9px 0", borderRadius: 8, border: sport === id ? "1px solid #e8a33d" : "1px solid #33415A", background: sport === id ? "#2A2416" : "transparent", color: "#EAF0F8", fontSize: 13 }}>
                   {l}
                 </button>
               ))}
@@ -1417,14 +1326,14 @@ export function LoginScreen({ initialMode = "signin", onBack, onSignIn, onSignUp
           <button
             onClick={() => onPasswordReset(email)}
             disabled={loading}
-            style={{ display: "block", marginTop: -10, marginBottom: 16, background: "none", border: "none", padding: 0, color: "#8fab9a", fontSize: 12.5, textDecoration: "underline", cursor: "pointer" }}
+            style={{ display: "block", marginTop: -10, marginBottom: 16, background: "none", border: "none", padding: 0, color: "#8C9AB0", fontSize: 12.5, textDecoration: "underline", cursor: "pointer" }}
           >
             Password dimenticata?
           </button>
         )}
 
         {info && (
-          <div style={{ color: "#8fd6a8", background: "#132a1c", border: "1px solid #2c5c3c", borderRadius: 8, padding: "8px 10px", fontSize: 12.5, marginBottom: 14 }}>{info}</div>
+          <div style={{ color: "#8fd6a8", background: "#0F1625", border: "1px solid #33415A", borderRadius: 8, padding: "8px 10px", fontSize: 12.5, marginBottom: 14 }}>{info}</div>
         )}
         {shownError && (
           <div style={{ color: "#e8867a", background: "#2e1712", border: "1px solid #5c2e26", borderRadius: 8, padding: "8px 10px", fontSize: 12.5, marginBottom: 14 }}>{shownError}</div>
@@ -1438,8 +1347,8 @@ export function LoginScreen({ initialMode = "signin", onBack, onSignIn, onSignUp
             padding: "13px 0",
             borderRadius: 10,
             border: "none",
-            background: email.trim() && password ? "#e8a33d" : "#3a5c46",
-            color: "#152e21",
+            background: email.trim() && password ? "#e8a33d" : "#33415A",
+            color: "#111827",
             fontWeight: 700,
             fontSize: 15,
             letterSpacing: 0.3,
@@ -1451,22 +1360,22 @@ export function LoginScreen({ initialMode = "signin", onBack, onSignIn, onSignUp
         {(
           <>
             <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "18px 0" }}>
-              <div style={{ flex: 1, height: 1, background: "#2c4a37" }} />
-              <span style={{ color: "#6d8a78", fontSize: 11 }}>oppure</span>
-              <div style={{ flex: 1, height: 1, background: "#2c4a37" }} />
+              <div style={{ flex: 1, height: 1, background: "#243044" }} />
+              <span style={{ color: "#6B7890", fontSize: 11 }}>oppure</span>
+              <div style={{ flex: 1, height: 1, background: "#243044" }} />
             </div>
             <button
               disabled={loading}
               onClick={google}
-              style={{ width: "100%", padding: "12px 0", borderRadius: 10, border: "1px solid #3a5c46", background: "#f5f3ee", color: "#152e21", fontWeight: 700, fontSize: 14, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}
+              style={{ width: "100%", padding: "12px 0", borderRadius: 10, border: "1px solid #33415A", background: "#EAF0F8", color: "#111827", fontWeight: 700, fontSize: 14, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}
             >
               {mode === "signup" ? "Registrati con Google" : "Accedi con Google"}
             </button>
           </>
         )}
 
-        <div style={{ marginTop: 18, textAlign: "center", fontSize: 11.5, color: "#6d8a78" }}>
-          <a href="#/privacy" style={{ color: "#8fab9a" }}>Privacy</a> · <a href="#/cookie" style={{ color: "#8fab9a" }}>Cookie</a> · <a href="#/termini" style={{ color: "#8fab9a" }}>Termini</a>
+        <div style={{ marginTop: 18, textAlign: "center", fontSize: 11.5, color: "#6B7890" }}>
+          <a href="#/privacy" style={{ color: "#8C9AB0" }}>Privacy</a> · <a href="#/cookie" style={{ color: "#8C9AB0" }}>Cookie</a> · <a href="#/termini" style={{ color: "#8C9AB0" }}>Termini</a>
         </div>
       </div>
     </div>
@@ -1481,8 +1390,8 @@ export function ProfileGateScreen({ needAge, needName, defaults, onConfirm, onRe
   const [firstName, setFirstName] = useState(defaults?.firstName || "");
   const [lastName, setLastName] = useState(defaults?.lastName || "");
   const [err, setErr] = useState("");
-  const field = { width: "100%", marginTop: 8, marginBottom: 14, padding: "12px 14px", borderRadius: 10, border: "1px solid #3a5c46", background: "#0f2318", color: "#f5f3ee", fontSize: 15 };
-  const label = { color: "#cfe0d4", fontSize: 12, fontWeight: 600, letterSpacing: 0.5 };
+  const field = { width: "100%", marginTop: 8, marginBottom: 14, padding: "12px 14px", borderRadius: 10, border: "1px solid #33415A", background: "#0D1320", color: "#EAF0F8", fontSize: 15 };
+  const label = { color: "#C9D4E5", fontSize: 12, fontWeight: 600, letterSpacing: 0.5 };
 
   const go = () => {
     if (needName && !firstName.trim()) return setErr("Inserisci il tuo nome.");
@@ -1496,12 +1405,12 @@ export function ProfileGateScreen({ needAge, needName, defaults, onConfirm, onRe
   };
 
   return (
-    <div style={{ minHeight: "100dvh", display: "flex", alignItems: "center", justifyContent: "center", background: "#0f2318", fontFamily: "'Inter', sans-serif", padding: 20 }}>
-      <div style={{ background: "#152e21", border: "1px solid #2c4a37", borderRadius: 16, padding: "30px 26px", width: 400, maxWidth: "100%" }}>
-        <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 26, color: "#f5f3ee", marginBottom: 6 }}>
+    <div style={{ minHeight: "100dvh", display: "flex", alignItems: "center", justifyContent: "center", background: "#0D1320", fontFamily: "'Inter', sans-serif", padding: 20 }}>
+      <div style={{ background: "#111827", border: "1px solid #243044", borderRadius: 16, padding: "30px 26px", width: 400, maxWidth: "100%" }}>
+        <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 26, color: "#EAF0F8", marginBottom: 6 }}>
           UN ULTIMO <span style={{ color: "#e8a33d" }}>PASSAGGIO</span>
         </div>
-        <div style={{ color: "#9db8a8", fontSize: 13.5, lineHeight: 1.6, marginBottom: 18 }}>
+        <div style={{ color: "#9AA8BF", fontSize: 13.5, lineHeight: 1.6, marginBottom: 18 }}>
           {needName && needAge ? "Dicci come ti chiami e confermaci l'età." : needName ? "Dicci come ti chiami: lo useremo per salutarti." : "Confermaci l'età e accetta i Termini."}
         </div>
         {needName && (
@@ -1518,10 +1427,10 @@ export function ProfileGateScreen({ needAge, needName, defaults, onConfirm, onRe
         )}
         {needAge && <AgeFields birth={birth} setBirth={setBirth} accepted={accepted} setAccepted={setAccepted} />}
         {err && <div style={{ color: "#e8867a", background: "#2e1712", border: "1px solid #5c2e26", borderRadius: 8, padding: "8px 10px", fontSize: 12.5, marginBottom: 14 }}>{err}</div>}
-        <button onClick={go} style={{ width: "100%", padding: "13px 0", borderRadius: 10, border: "none", background: "#e8a33d", color: "#152e21", fontWeight: 700, fontSize: 15 }}>
+        <button onClick={go} style={{ width: "100%", padding: "13px 0", borderRadius: 10, border: "none", background: "#e8a33d", color: "#111827", fontWeight: 700, fontSize: 15 }}>
           Continua
         </button>
-        <button onClick={onCancel} style={{ width: "100%", marginTop: 10, padding: "11px 0", borderRadius: 10, border: "1px solid #3a5c46", background: "transparent", color: "#9db8a8", fontSize: 14 }}>
+        <button onClick={onCancel} style={{ width: "100%", marginTop: 10, padding: "11px 0", borderRadius: 10, border: "1px solid #33415A", background: "transparent", color: "#9AA8BF", fontSize: 14 }}>
           Annulla ed esci
         </button>
       </div>
@@ -1539,10 +1448,10 @@ const RESULT_COLOR = { V: "#3fae68", P: "#e8a33d", S: "#c1443b" };
 
 function StatCard({ label, value, hint }) {
   return (
-    <div style={{ background: "#152e21", border: "1px solid #2c4a37", borderRadius: 12, padding: "14px 16px" }}>
-      <div style={{ color: "#8fab9a", fontSize: 11.5, fontWeight: 600, letterSpacing: 0.6, textTransform: "uppercase" }}>{label}</div>
+    <div style={{ background: "#111827", border: "1px solid #243044", borderRadius: 12, padding: "14px 16px" }}>
+      <div style={{ color: "#8C9AB0", fontSize: 11.5, fontWeight: 600, letterSpacing: 0.6, textTransform: "uppercase" }}>{label}</div>
       <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 30, color: "#e8a33d", lineHeight: 1.15, marginTop: 4 }}>{value}</div>
-      {hint && <div style={{ color: "#6d8a78", fontSize: 12 }}>{hint}</div>}
+      {hint && <div style={{ color: "#6B7890", fontSize: 12 }}>{hint}</div>}
     </div>
   );
 }
@@ -1604,20 +1513,20 @@ export function TeamsScreen({ data, persist, greetName, onOpenAccount, onOpenTea
         <div style={{ marginRight: "auto" }}>
           <BrandLogo size={30} />
         </div>
-        <button onClick={onOpenPlans} style={billing.plan === "base" ? btn("#e8a33d", "#152e21") : btn("transparent", "#cfe0d4", "1px solid #3a5c46")}>
+        <button onClick={onOpenPlans} style={billing.plan === "base" ? btn("#e8a33d", "#111827") : btn("transparent", "#C9D4E5", "1px solid #33415A")}>
           {billing.plan === "base" ? "Passa a Pro" : `Piano ${PLAN_LABELS[billing.plan]}`}
         </button>
-        <button onClick={onOpenAccount} style={btn("transparent", "#cfe0d4", "1px solid #3a5c46")}>
+        <button onClick={onOpenAccount} style={btn("transparent", "#C9D4E5", "1px solid #33415A")}>
           Account
         </button>
       </div>
 
       {/* saluto */}
       <div style={{ marginBottom: 22 }}>
-        <div style={{ fontFamily: "'Anton', sans-serif", fontSize: "clamp(30px, 6vw, 44px)", color: "#f5f3ee", lineHeight: 1.1 }}>
+        <div style={{ fontFamily: "'Anton', sans-serif", fontSize: "clamp(30px, 6vw, 44px)", color: "#EAF0F8", lineHeight: 1.1 }}>
           CIAO, <span style={{ color: "#e8a33d" }}>{greetName.toUpperCase()}</span>
         </div>
-        <div style={{ color: "#8fab9a", fontSize: 14, marginTop: 6 }}>
+        <div style={{ color: "#8C9AB0", fontSize: 14, marginTop: 6 }}>
           {data.teams.length === 0 ? "Crea la tua prima squadra per iniziare." : "Ecco la situazione delle tue squadre."}
         </div>
       </div>
@@ -1631,26 +1540,26 @@ export function TeamsScreen({ data, persist, greetName, onOpenAccount, onOpenTea
 
       {/* partite in corso */}
       {ongoing.map((t) => (
-        <div key={t.id} style={{ background: "#1c2e1e", border: "1px solid #3fae68", borderRadius: 12, padding: "14px 16px", marginBottom: 12, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+        <div key={t.id} style={{ background: "#1A2233", border: "1px solid #3fae68", borderRadius: 12, padding: "14px 16px", marginBottom: 12, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
           <div>
             <div style={{ color: "#3fae68", fontSize: 11.5, fontWeight: 700, letterSpacing: 0.6 }}>PARTITA IN CORSO</div>
-            <div style={{ color: "#f5f3ee", fontWeight: 700, fontSize: 16 }}>
+            <div style={{ color: "#EAF0F8", fontWeight: 700, fontSize: 16 }}>
               {t.name}
               {data.matches[t.id]?.opponent ? ` vs ${data.matches[t.id].opponent}` : ""}
             </div>
           </div>
-          <button onClick={() => onResumeMatch(t.id)} style={btn("#3fae68", "#0f2318")}>
+          <button onClick={() => onResumeMatch(t.id)} style={btn("#3fae68", "#0D1320")}>
             Riprendi
           </button>
         </div>
       ))}
 
-      <div style={{ color: "#cfe0d4", fontWeight: 700, fontSize: 14, margin: "22px 0 10px" }}>Le mie squadre</div>
+      <div style={{ color: "#C9D4E5", fontWeight: 700, fontSize: 14, margin: "22px 0 10px" }}>Le mie squadre</div>
 
       {data.teams.length === 0 && !showNew && (
-        <div style={{ background: "#152e21", border: "1px dashed #3a5c46", borderRadius: 12, padding: "26px 20px", textAlign: "center", marginBottom: 12 }}>
-          <div style={{ color: "#f5f3ee", fontWeight: 700, marginBottom: 6 }}>Inizia da qui</div>
-          <div style={{ color: "#8fab9a", fontSize: 13.5, lineHeight: 1.6 }}>1. Crea una squadra · 2. Aggiungi i giocatori · 3. Avvia la partita e traccia le statistiche.</div>
+        <div style={{ background: "#111827", border: "1px dashed #33415A", borderRadius: 12, padding: "26px 20px", textAlign: "center", marginBottom: 12 }}>
+          <div style={{ color: "#EAF0F8", fontWeight: 700, marginBottom: 6 }}>Inizia da qui</div>
+          <div style={{ color: "#8C9AB0", fontSize: 13.5, lineHeight: 1.6 }}>1. Crea una squadra · 2. Aggiungi i giocatori · 3. Avvia la partita e traccia le statistiche.</div>
         </div>
       )}
 
@@ -1674,45 +1583,45 @@ export function TeamsScreen({ data, persist, greetName, onOpenAccount, onOpenTea
           return (
             <React.Fragment key={t.id}>
             {newLeague && (
-              <h2 style={{ gridColumn: "1 / -1", margin: "8px 0 0", fontFamily: "'Anton', sans-serif", fontWeight: 400, fontSize: 22, color: "#f5f3ee", borderBottom: "2px solid #e8a33d", paddingBottom: 6 }}>{t.league || "Senza campionato"}</h2>
+              <h2 style={{ gridColumn: "1 / -1", margin: "8px 0 0", fontFamily: "'Anton', sans-serif", fontWeight: 400, fontSize: 22, color: "#EAF0F8", borderBottom: "2px solid #e8a33d", paddingBottom: 6 }}>{t.league || "Senza campionato"}</h2>
             )}
-            <div style={{ background: "linear-gradient(160deg,#1a3a29,#152e21 60%)", border: "1px solid #2c4a37", borderRadius: 14, padding: 16, minWidth: 0 }}>
+            <div style={{ background: "linear-gradient(160deg,#172033,#111827 60%)", border: "1px solid #243044", borderRadius: 14, padding: 16, minWidth: 0 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                <div style={{ width: 44, height: 44, borderRadius: 10, background: "#0f2318", border: "1px solid #2c4a37", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "'Anton', sans-serif", fontSize: 17, color: "#e8a33d", letterSpacing: 0.5, flexShrink: 0 }}>{t.name.split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase()}</div>
+                <div style={{ width: 44, height: 44, borderRadius: 10, background: "#0D1320", border: "1px solid #243044", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "'Anton', sans-serif", fontSize: 17, color: "#e8a33d", letterSpacing: 0.5, flexShrink: 0 }}>{t.name.split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase()}</div>
                 <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ color: "#f5f3ee", fontWeight: 700, fontSize: 17, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.name}</div>
-                  <div style={{ color: "#8fab9a", fontSize: 12.5 }}>
+                  <div style={{ color: "#EAF0F8", fontWeight: 700, fontSize: 17, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.name}</div>
+                  <div style={{ color: "#8C9AB0", fontSize: 12.5 }}>
                     {SPORTS[t.sport].label} · {roster} giocatori · {hist.length} partite
                   </div>
                 </div>
                 {last && (
                   <div title="Ultima partita" style={{ textAlign: "center", flexShrink: 0 }}>
-                    <div style={{ width: 30, height: 30, borderRadius: 8, background: RESULT_COLOR[matchResult(last)], color: "#0f2318", fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center" }}>{matchResult(last)}</div>
-                    <div style={{ color: "#6d8a78", fontSize: 10.5, marginTop: 2 }}>
+                    <div style={{ width: 30, height: 30, borderRadius: 8, background: RESULT_COLOR[matchResult(last)], color: "#0D1320", fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center" }}>{matchResult(last)}</div>
+                    <div style={{ color: "#6B7890", fontSize: 10.5, marginTop: 2 }}>
                       {last.ourScore}-{last.opponentGoals ?? 0}
                     </div>
                   </div>
                 )}
               </div>
               {hist.length > 0 && (
-                <dl style={{ display: "grid", gridTemplateColumns: `repeat(${cells.length}, minmax(0, 1fr))`, margin: "14px 0 0", background: "#0f2318", borderRadius: 10, padding: "8px 0", textAlign: "center" }}>
+                <dl style={{ display: "grid", gridTemplateColumns: `repeat(${cells.length}, minmax(0, 1fr))`, margin: "14px 0 0", background: "#0D1320", borderRadius: 10, padding: "8px 0", textAlign: "center" }}>
                   {cells.map(([k, v]) => (
                     <div key={k}>
-                      <dd style={{ margin: 0, fontFamily: "'Anton', sans-serif", fontSize: 19, color: k === "Punti" || k === "Vinte" ? "#e8a33d" : "#f5f3ee" }}>{v}</dd>
-                      <dt style={{ fontSize: 11, color: "#8fab9a" }}>{k}</dt>
+                      <dd style={{ margin: 0, fontFamily: "'Anton', sans-serif", fontSize: 19, color: k === "Punti" || k === "Vinte" ? "#e8a33d" : "#EAF0F8" }}>{v}</dd>
+                      <dt style={{ fontSize: 11, color: "#8C9AB0" }}>{k}</dt>
                     </div>
                   ))}
                 </dl>
               )}
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 14 }}>
-                <button onClick={() => (live ? onResumeMatch(t.id) : onStartMatch(t.id))} disabled={roster === 0} style={{ ...btn(roster === 0 ? "#2c4a37" : "#3fae68", "#0f2318"), flex: "1 1 140px" }}>
+                <button onClick={() => (live ? onResumeMatch(t.id) : onStartMatch(t.id))} disabled={roster === 0} style={{ ...btn(roster === 0 ? "#243044" : "#3fae68", "#0D1320"), flex: "1 1 140px" }}>
                   {live ? "Riprendi" : "Inizia partita"}
                 </button>
-                <button onClick={() => onOpenTeam(t.id)} style={btn("#e8a33d", "#152e21")}>Rosa</button>
-                <button onClick={() => onOpenHistory(t.id)} style={btn("transparent", "#cfe0d4", "1px solid #3a5c46")}>Storico</button>
+                <button onClick={() => onOpenTeam(t.id)} style={btn("#e8a33d", "#111827")}>Rosa</button>
+                <button onClick={() => onOpenHistory(t.id)} style={btn("transparent", "#C9D4E5", "1px solid #33415A")}>Storico</button>
                 <button onClick={() => removeTeam(t)} aria-label={`Elimina ${t.name}`} style={btn("transparent", "#c1443b", "1px solid #4a2c2c")}>Elimina</button>
               </div>
-              {roster === 0 && <div style={{ color: "#8fab9a", fontSize: 12, marginTop: 8 }}>Aggiungi almeno un giocatore dalla Rosa per iniziare una partita.</div>}
+              {roster === 0 && <div style={{ color: "#8C9AB0", fontSize: 12, marginTop: 8 }}>Aggiungi almeno un giocatore dalla Rosa per iniziare una partita.</div>}
             </div>
             </React.Fragment>
           );
@@ -1722,7 +1631,7 @@ export function TeamsScreen({ data, persist, greetName, onOpenAccount, onOpenTea
       {limitMsg && (
         <div style={{ marginTop: 16, background: "#2a1e12", border: "1px solid #5c4426", borderRadius: 10, padding: "12px 14px", color: "#e8c33d", fontSize: 13, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <span>{limitMsg}</span>
-          <button onClick={onOpenPlans} style={{ padding: "7px 14px", borderRadius: 7, border: "none", background: "#e8a33d", color: "#152e21", fontWeight: 700, fontSize: 12.5, whiteSpace: "nowrap" }}>
+          <button onClick={onOpenPlans} style={{ padding: "7px 14px", borderRadius: 7, border: "none", background: "#e8a33d", color: "#111827", fontWeight: 700, fontSize: 12.5, whiteSpace: "nowrap" }}>
             Vedi piani
           </button>
         </div>
@@ -1737,17 +1646,17 @@ export function TeamsScreen({ data, persist, greetName, onOpenAccount, onOpenTea
               setShowNew(true);
             }
           }}
-          style={{ marginTop: 14, width: "100%", padding: "14px 0", borderRadius: 12, border: "1px dashed #3a5c46", background: "transparent", color: "#cfe0d4", fontSize: 14, fontWeight: 600 }}
+          style={{ marginTop: 14, width: "100%", padding: "14px 0", borderRadius: 12, border: "1px dashed #33415A", background: "transparent", color: "#C9D4E5", fontSize: 14, fontWeight: 600 }}
         >
           + Nuova squadra {teamLimit !== Infinity ? `(${data.teams.length}/${teamLimit})` : ""}
         </button>
       ) : (
-        <div style={{ marginTop: 14, background: "#152e21", border: "1px solid #2c4a37", borderRadius: 12, padding: 18, maxWidth: 560 }}>
-          <div style={{ color: "#f5f3ee", fontWeight: 700, marginBottom: 14 }}>Crea nuova squadra</div>
+        <div style={{ marginTop: 14, background: "#111827", border: "1px solid #243044", borderRadius: 12, padding: 18, maxWidth: 560 }}>
+          <div style={{ color: "#EAF0F8", fontWeight: 700, marginBottom: 14 }}>Crea nuova squadra</div>
           <FieldLabel>Sport</FieldLabel>
           <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
             {Object.entries(SPORTS).map(([key, s]) => (
-              <button key={key} onClick={() => setSport(key)} style={{ flex: 1, padding: "10px 0", borderRadius: 8, border: sport === key ? "1px solid #e8a33d" : "1px solid #3a5c46", background: sport === key ? "#2a3d24" : "transparent", color: "#f5f3ee", fontSize: 13 }}>
+              <button key={key} onClick={() => setSport(key)} style={{ flex: 1, padding: "10px 0", borderRadius: 8, border: sport === key ? "1px solid #e8a33d" : "1px solid #33415A", background: sport === key ? "#2A2416" : "transparent", color: "#EAF0F8", fontSize: 13 }}>
                 {s.label}
               </button>
             ))}
@@ -1757,8 +1666,8 @@ export function TeamsScreen({ data, persist, greetName, onOpenAccount, onOpenTea
           <FieldLabel>Campionato</FieldLabel>
           <Input value={league} onChange={setLeague} placeholder="es. Serie D Girone B" />
           <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
-            <button onClick={addTeam} style={{ flex: 1, padding: "11px 0", borderRadius: 8, border: "none", background: "#e8a33d", color: "#152e21", fontWeight: 700 }}>Crea squadra</button>
-            <button onClick={() => setShowNew(false)} style={{ padding: "11px 16px", borderRadius: 8, border: "1px solid #3a5c46", background: "transparent", color: "#cfe0d4" }}>Annulla</button>
+            <button onClick={addTeam} style={{ flex: 1, padding: "11px 0", borderRadius: 8, border: "none", background: "#e8a33d", color: "#111827", fontWeight: 700 }}>Crea squadra</button>
+            <button onClick={() => setShowNew(false)} style={{ padding: "11px 16px", borderRadius: 8, border: "1px solid #33415A", background: "transparent", color: "#C9D4E5" }}>Annulla</button>
           </div>
         </div>
       )}
@@ -1766,17 +1675,17 @@ export function TeamsScreen({ data, persist, greetName, onOpenAccount, onOpenTea
       {/* ultime partite */}
       {recent.length > 0 && (
         <>
-          <div style={{ color: "#cfe0d4", fontWeight: 700, fontSize: 14, margin: "30px 0 10px" }}>Ultime partite</div>
+          <div style={{ color: "#C9D4E5", fontWeight: 700, fontSize: 14, margin: "30px 0 10px" }}>Ultime partite</div>
           <div style={{ display: "grid", gap: 8 }}>
             {recent.map((h) => (
-              <div key={h.id} style={{ background: "#152e21", border: "1px solid #2c4a37", borderLeft: `4px solid ${RESULT_COLOR[matchResult(h)]}`, borderRadius: 10, padding: "10px 14px", display: "flex", alignItems: "center", gap: 12 }}>
+              <div key={h.id} style={{ background: "#111827", border: "1px solid #243044", borderLeft: `4px solid ${RESULT_COLOR[matchResult(h)]}`, borderRadius: 10, padding: "10px 14px", display: "flex", alignItems: "center", gap: 12 }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ color: "#f5f3ee", fontWeight: 600, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  <div style={{ color: "#EAF0F8", fontWeight: 600, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {h.teamName} vs {h.opponent || "—"}
                   </div>
-                  <div style={{ color: "#6d8a78", fontSize: 12 }}>{h.date || ""}</div>
+                  <div style={{ color: "#6B7890", fontSize: 12 }}>{h.date || ""}</div>
                 </div>
-                <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 20, color: "#f5f3ee" }}>
+                <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 20, color: "#EAF0F8" }}>
                   {h.ourScore} – {h.opponentGoals ?? 0}
                 </div>
               </div>
@@ -1852,17 +1761,17 @@ export function AccountScreen({ user, data, persist, billing, isAdmin, onBack, o
   };
   const wantsAdmin = ADMIN_EMAILS.includes((user.email || "").toLowerCase());
 
-  const card = { background: "#152e21", border: "1px solid #2c4a37", borderRadius: 14, padding: "18px 20px", marginBottom: 14 };
-  const h = { color: "#8fab9a", fontSize: 11.5, fontWeight: 600, letterSpacing: 0.8, textTransform: "uppercase", marginBottom: 12 };
-  const row = { display: "flex", justifyContent: "space-between", gap: 12, padding: "8px 0", borderBottom: "1px solid #234030", fontSize: 14 };
-  const ghost = { padding: "10px 16px", borderRadius: 9, border: "1px solid #3a5c46", background: "transparent", color: "#cfe0d4", fontWeight: 600, fontSize: 13.5 };
+  const card = { background: "#111827", border: "1px solid #243044", borderRadius: 14, padding: "18px 20px", marginBottom: 14 };
+  const h = { color: "#8C9AB0", fontSize: 11.5, fontWeight: 600, letterSpacing: 0.8, textTransform: "uppercase", marginBottom: 12 };
+  const row = { display: "flex", justifyContent: "space-between", gap: 12, padding: "8px 0", borderBottom: "1px solid #1F293B", fontSize: 14 };
+  const ghost = { padding: "10px 16px", borderRadius: 9, border: "1px solid #33415A", background: "transparent", color: "#C9D4E5", fontWeight: 600, fontSize: 13.5 };
 
   return (
     <div className="cs-container" style={{ maxWidth: 720, margin: "0 auto", padding: "28px 20px 60px" }}>
       <button onClick={onBack} style={backBtnStyle}>
         ← Indietro
       </button>
-      <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 34, color: "#f5f3ee", margin: "14px 0 20px" }}>
+      <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 34, color: "#EAF0F8", margin: "14px 0 20px" }}>
         IL TUO <span style={{ color: "#e8a33d" }}>ACCOUNT</span>
       </div>
 
@@ -1879,17 +1788,17 @@ export function AccountScreen({ user, data, persist, billing, isAdmin, onBack, o
           </div>
         </div>
         <div style={{ ...row, marginTop: 14 }}>
-          <span style={{ color: "#8fab9a" }}>Email</span>
-          <span style={{ color: "#f5f3ee", wordBreak: "break-all", textAlign: "right" }}>{user.email}</span>
+          <span style={{ color: "#8C9AB0" }}>Email</span>
+          <span style={{ color: "#EAF0F8", wordBreak: "break-all", textAlign: "right" }}>{user.email}</span>
         </div>
         {profile.sport && (
           <div style={row}>
-            <span style={{ color: "#8fab9a" }}>Sport</span>
-            <span style={{ color: "#f5f3ee" }}>{SPORT_LABELS[profile.sport]}</span>
+            <span style={{ color: "#8C9AB0" }}>Sport</span>
+            <span style={{ color: "#EAF0F8" }}>{SPORT_LABELS[profile.sport]}</span>
           </div>
         )}
         <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 14 }}>
-          <button onClick={saveProfile} disabled={!dirty || !firstName.trim()} style={{ padding: "10px 18px", borderRadius: 9, border: "none", background: dirty && firstName.trim() ? "#e8a33d" : "#3a5c46", color: "#152e21", fontWeight: 700, fontSize: 13.5 }}>
+          <button onClick={saveProfile} disabled={!dirty || !firstName.trim()} style={{ padding: "10px 18px", borderRadius: 9, border: "none", background: dirty && firstName.trim() ? "#e8a33d" : "#33415A", color: "#111827", fontWeight: 700, fontSize: 13.5 }}>
             Salva
           </button>
           {saved && <span style={{ color: "#8fd6a8", fontSize: 13 }}>Salvato</span>}
@@ -1900,18 +1809,18 @@ export function AccountScreen({ user, data, persist, billing, isAdmin, onBack, o
         <div style={h}>Abbonamento</div>
         <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
           <div>
-            <div style={{ color: "#f5f3ee", fontWeight: 700, fontSize: 18 }}>{sub.title}</div>
-            <div style={{ color: "#8fab9a", fontSize: 13.5, marginTop: 2 }}>{sub.detail}</div>
+            <div style={{ color: "#EAF0F8", fontWeight: 700, fontSize: 18 }}>{sub.title}</div>
+            <div style={{ color: "#8C9AB0", fontSize: 13.5, marginTop: 2 }}>{sub.detail}</div>
           </div>
           {sub.days !== null && (
             <div style={{ textAlign: "right" }}>
               <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 32, color: "#e8a33d", lineHeight: 1 }}>{sub.days}</div>
-              <div style={{ color: "#8fab9a", fontSize: 12 }}>{sub.days === 1 ? "giorno rimanente" : "giorni rimanenti"}</div>
+              <div style={{ color: "#8C9AB0", fontSize: 12 }}>{sub.days === 1 ? "giorno rimanente" : "giorni rimanenti"}</div>
             </div>
           )}
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 16 }}>
-          <button onClick={onOpenPlans} style={{ ...ghost, background: billing.plan === "base" ? "#e8a33d" : "transparent", color: billing.plan === "base" ? "#152e21" : "#cfe0d4", border: billing.plan === "base" ? "none" : ghost.border }}>
+          <button onClick={onOpenPlans} style={{ ...ghost, background: billing.plan === "base" ? "#e8a33d" : "transparent", color: billing.plan === "base" ? "#111827" : "#C9D4E5", border: billing.plan === "base" ? "none" : ghost.border }}>
             {billing.plan === "base" ? "Scegli un piano" : "Piani e codici"}
           </button>
           {billing.stripeSubscriptionId && billing.subscriptionStatus !== "canceled" && (
@@ -1924,7 +1833,7 @@ export function AccountScreen({ user, data, persist, billing, isAdmin, onBack, o
 
       <div style={card}>
         <div style={h}>App Android</div>
-        <div style={{ color: "#8fab9a", fontSize: 13.5, marginBottom: 12 }}>Scarica il file e aprilo sul telefono: si installa sopra l'app esistente.</div>
+        <div style={{ color: "#8C9AB0", fontSize: 13.5, marginBottom: 12 }}>Scarica il file e aprilo sul telefono: si installa sopra l'app esistente.</div>
         <a href={APK_URL} style={{ ...ghost, display: "inline-block", textDecoration: "none" }}>
           Scarica ultima versione
         </a>
@@ -1948,7 +1857,7 @@ export function AccountScreen({ user, data, persist, billing, isAdmin, onBack, o
         </div>
       )}
 
-      {msg && <div style={{ color: "#cfe0d4", fontSize: 13.5, marginBottom: 14 }}>{msg}</div>}
+      {msg && <div style={{ color: "#C9D4E5", fontSize: 13.5, marginBottom: 14 }}>{msg}</div>}
 
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "6px 0 26px" }}>
         <button onClick={onLogout} style={ghost}>
@@ -1958,7 +1867,7 @@ export function AccountScreen({ user, data, persist, billing, isAdmin, onBack, o
 
       <div style={{ border: "1px solid #4a2c2c", borderRadius: 14, padding: "18px 20px" }}>
         <div style={{ ...h, color: "#c1443b" }}>Elimina account</div>
-        <div style={{ color: "#cfe0d4", fontSize: 13.5, lineHeight: 1.6, marginBottom: 14 }}>
+        <div style={{ color: "#C9D4E5", fontSize: 13.5, lineHeight: 1.6, marginBottom: 14 }}>
           Cancella per sempre account, squadre, rose e storico. Se hai un abbonamento attivo viene annullato subito. L'operazione non si può annullare.
         </div>
         <button onClick={() => setShowDelete(true)} style={{ padding: "10px 16px", borderRadius: 9, border: "1px solid #c1443b", background: "transparent", color: "#e8867a", fontWeight: 700, fontSize: 13.5 }}>
@@ -1988,22 +1897,22 @@ function DeleteAccountModal({ paid, onClose, onConfirm }) {
   };
   return (
     <div role="dialog" aria-modal="true" style={{ position: "fixed", inset: 0, zIndex: 3000, background: "rgba(0,0,0,.7)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
-      <div style={{ background: "#152e21", border: "1px solid #5c2e26", borderRadius: 14, padding: 22, width: 420, maxWidth: "100%" }}>
-        <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 24, color: "#f5f3ee", marginBottom: 8 }}>
+      <div style={{ background: "#111827", border: "1px solid #5c2e26", borderRadius: 14, padding: 22, width: 420, maxWidth: "100%" }}>
+        <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 24, color: "#EAF0F8", marginBottom: 8 }}>
           ELIMINA <span style={{ color: "#c1443b" }}>ACCOUNT</span>
         </div>
-        <div style={{ color: "#cfe0d4", fontSize: 13.5, lineHeight: 1.6, marginBottom: 12 }}>
+        <div style={{ color: "#C9D4E5", fontSize: 13.5, lineHeight: 1.6, marginBottom: 12 }}>
           Verranno cancellati per sempre il tuo account, le squadre, le rose, le partite e lo storico. L'operazione non si può annullare.
           {paid && " Anche l'abbonamento attivo verrà annullato subito, senza rimborso del periodo già pagato."} Le fatture restano conservate solo per gli obblighi di legge.
         </div>
-        <div style={{ color: "#8fab9a", fontSize: 12, marginBottom: 6 }}>Per confermare scrivi ELIMINA</div>
-        <input value={text} onChange={(e) => setText(e.target.value)} autoCapitalize="characters" placeholder="ELIMINA" style={{ width: "100%", padding: "11px 12px", borderRadius: 9, border: "1px solid #3a5c46", background: "#0f2318", color: "#f5f3ee", fontSize: 15, marginBottom: 12 }} />
+        <div style={{ color: "#8C9AB0", fontSize: 12, marginBottom: 6 }}>Per confermare scrivi ELIMINA</div>
+        <input value={text} onChange={(e) => setText(e.target.value)} autoCapitalize="characters" placeholder="ELIMINA" style={{ width: "100%", padding: "11px 12px", borderRadius: 9, border: "1px solid #33415A", background: "#0D1320", color: "#EAF0F8", fontSize: 15, marginBottom: 12 }} />
         {err && <div style={{ color: "#e8867a", background: "#2e1712", border: "1px solid #5c2e26", borderRadius: 8, padding: "8px 10px", fontSize: 12.5, marginBottom: 12 }}>{err}</div>}
         <div style={{ display: "flex", gap: 8 }}>
           <button onClick={go} disabled={!ok || busy} style={{ flex: 1, padding: "11px 0", borderRadius: 9, border: "none", background: ok ? "#c1443b" : "#4a2c2c", color: "#fff", fontWeight: 700 }}>
             {busy ? "Elimino…" : "Elimina definitivamente"}
           </button>
-          <button onClick={onClose} disabled={busy} style={{ padding: "11px 16px", borderRadius: 9, border: "1px solid #3a5c46", background: "transparent", color: "#cfe0d4" }}>
+          <button onClick={onClose} disabled={busy} style={{ padding: "11px 16px", borderRadius: 9, border: "1px solid #33415A", background: "transparent", color: "#C9D4E5" }}>
             Annulla
           </button>
         </div>
@@ -2013,7 +1922,7 @@ function DeleteAccountModal({ paid, onClose, onConfirm }) {
 }
 
 function FieldLabel({ children }) {
-  return <div style={{ color: "#8fab9a", fontSize: 11.5, fontWeight: 600, letterSpacing: 0.4, marginBottom: 6, marginTop: 10 }}>{children}</div>;
+  return <div style={{ color: "#8C9AB0", fontSize: 11.5, fontWeight: 600, letterSpacing: 0.4, marginBottom: 6, marginTop: 10 }}>{children}</div>;
 }
 function Input({ value, onChange, placeholder, type = "text" }) {
   return (
@@ -2026,9 +1935,9 @@ function Input({ value, onChange, placeholder, type = "text" }) {
         width: "100%",
         padding: "10px 12px",
         borderRadius: 8,
-        border: "1px solid #3a5c46",
-        background: "#0f2318",
-        color: "#f5f3ee",
+        border: "1px solid #33415A",
+        background: "#0D1320",
+        color: "#EAF0F8",
         fontSize: 14,
       }}
     />
@@ -2065,15 +1974,15 @@ function RosterScreen({ data, persist, team, onBack, onStartMatch }) {
       <button onClick={onBack} style={backBtnStyle}>
         ← Squadre
       </button>
-      <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 28, color: "#f5f3ee", marginTop: 10 }}>
+      <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 28, color: "#EAF0F8", marginTop: 10 }}>
         {team.name}
       </div>
-      <div style={{ color: "#8fab9a", fontSize: 13, marginBottom: 22 }}>
+      <div style={{ color: "#8C9AB0", fontSize: 13, marginBottom: 22 }}>
         {SPORTS[team.sport].icon} {SPORTS[team.sport].label} · {team.league || "—"}
       </div>
 
-      <div style={{ background: "#152e21", border: "1px solid #2c4a37", borderRadius: 12, padding: 16, marginBottom: 20 }}>
-        <div style={{ color: "#f5f3ee", fontWeight: 700, marginBottom: 12, fontSize: 14 }}>Aggiungi giocatore</div>
+      <div style={{ background: "#111827", border: "1px solid #243044", borderRadius: 12, padding: 16, marginBottom: 20 }}>
+        <div style={{ color: "#EAF0F8", fontWeight: 700, marginBottom: 12, fontSize: 14 }}>Aggiungi giocatore</div>
         <div style={{ display: "flex", gap: 8 }}>
           <div style={{ width: 70 }}>
             <FieldLabel>N°</FieldLabel>
@@ -2092,9 +2001,9 @@ function RosterScreen({ data, persist, team, onBack, onStartMatch }) {
                 width: "100%",
                 padding: "10px 8px",
                 borderRadius: 8,
-                border: "1px solid #3a5c46",
-                background: "#0f2318",
-                color: "#f5f3ee",
+                border: "1px solid #33415A",
+                background: "#0D1320",
+                color: "#EAF0F8",
                 fontSize: 13.5,
               }}
             >
@@ -2108,7 +2017,7 @@ function RosterScreen({ data, persist, team, onBack, onStartMatch }) {
         </div>
         <button
           onClick={addPlayer}
-          style={{ marginTop: 12, padding: "10px 18px", borderRadius: 8, border: "none", background: "#e8a33d", color: "#152e21", fontWeight: 700 }}
+          style={{ marginTop: 12, padding: "10px 18px", borderRadius: 8, border: "none", background: "#e8a33d", color: "#111827", fontWeight: 700 }}
         >
           + Aggiungi alla rosa
         </button>
@@ -2116,7 +2025,7 @@ function RosterScreen({ data, persist, team, onBack, onStartMatch }) {
 
       <div style={{ display: "grid", gap: 8 }}>
         {roster.length === 0 && (
-          <div style={{ color: "#6d8a78", fontSize: 14, textAlign: "center", padding: "20px 0" }}>
+          <div style={{ color: "#6B7890", fontSize: 14, textAlign: "center", padding: "20px 0" }}>
             Nessun giocatore in rosa. Aggiungine uno per iniziare.
           </div>
         )}
@@ -2124,8 +2033,8 @@ function RosterScreen({ data, persist, team, onBack, onStartMatch }) {
           <div
             key={p.id}
             style={{
-              background: "#152e21",
-              border: "1px solid #2c4a37",
+              background: "#111827",
+              border: "1px solid #243044",
               borderRadius: 10,
               padding: "10px 14px",
               display: "flex",
@@ -2139,8 +2048,8 @@ function RosterScreen({ data, persist, team, onBack, onStartMatch }) {
                   width: 30,
                   height: 30,
                   borderRadius: "50%",
-                  background: "#0f2318",
-                  border: "1px solid #3a5c46",
+                  background: "#0D1320",
+                  border: "1px solid #33415A",
                   color: "#e8a33d",
                   display: "flex",
                   alignItems: "center",
@@ -2153,8 +2062,8 @@ function RosterScreen({ data, persist, team, onBack, onStartMatch }) {
                 {p.number || "-"}
               </div>
               <div>
-                <div style={{ color: "#f5f3ee", fontSize: 14, fontWeight: 600 }}>{p.name}</div>
-                <div style={{ color: "#8fab9a", fontSize: 11.5 }}>{p.position || "—"}</div>
+                <div style={{ color: "#EAF0F8", fontSize: 14, fontWeight: 600 }}>{p.name}</div>
+                <div style={{ color: "#8C9AB0", fontSize: 11.5 }}>{p.position || "—"}</div>
               </div>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -2164,9 +2073,9 @@ function RosterScreen({ data, persist, team, onBack, onStartMatch }) {
                   fontSize: 11,
                   padding: "6px 10px",
                   borderRadius: 6,
-                  border: p.onPitch ? "1px solid #3fae68" : "1px solid #3a5c46",
-                  background: p.onPitch ? "#183823" : "transparent",
-                  color: p.onPitch ? "#3fae68" : "#8fab9a",
+                  border: p.onPitch ? "1px solid #3fae68" : "1px solid #33415A",
+                  background: p.onPitch ? "#172033" : "transparent",
+                  color: p.onPitch ? "#3fae68" : "#8C9AB0",
                   fontWeight: 700,
                 }}
               >
@@ -2192,8 +2101,8 @@ function RosterScreen({ data, persist, team, onBack, onStartMatch }) {
           padding: "14px 0",
           borderRadius: 10,
           border: "none",
-          background: roster.length ? "#3fae68" : "#2c4a37",
-          color: "#0f2318",
+          background: roster.length ? "#3fae68" : "#243044",
+          color: "#0D1320",
           fontWeight: 700,
           fontSize: 15,
         }}
@@ -2207,7 +2116,7 @@ function RosterScreen({ data, persist, team, onBack, onStartMatch }) {
 const backBtnStyle = {
   background: "transparent",
   border: "none",
-  color: "#8fab9a",
+  color: "#8C9AB0",
   fontSize: 13,
   padding: 0,
 };
@@ -2245,10 +2154,10 @@ function MatchSetupScreen({ data, team, onBack, onConfirm }) {
       <button onClick={onBack} style={backBtnStyle}>
         ← Squadre
       </button>
-      <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 28, color: "#f5f3ee", marginTop: 10 }}>
+      <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 28, color: "#EAF0F8", marginTop: 10 }}>
         Prepara la Partita
       </div>
-      <div style={{ color: "#8fab9a", fontSize: 13, marginBottom: 20 }}>
+      <div style={{ color: "#8C9AB0", fontSize: 13, marginBottom: 20 }}>
         {team.name} · {SPORTS[team.sport].icon} {SPORTS[team.sport].label}
       </div>
 
@@ -2256,15 +2165,15 @@ function MatchSetupScreen({ data, team, onBack, onConfirm }) {
       <Input value={opponent} onChange={setOpponent} placeholder="es. ASD Rivale" />
 
       <div style={{ marginTop: 20, marginBottom: 10, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <div style={{ color: "#f5f3ee", fontWeight: 700, fontSize: 14 }}>Convocazione</div>
-        <div style={{ color: "#8fab9a", fontSize: 12 }}>
+        <div style={{ color: "#EAF0F8", fontWeight: 700, fontSize: 14 }}>Convocazione</div>
+        <div style={{ color: "#8C9AB0", fontSize: 12 }}>
           {counts.titolare} titolari · {counts.panchina} panchina · {counts.assente} assenti
         </div>
       </div>
 
       <div style={{ display: "grid", gap: 8 }}>
         {roster.length === 0 && (
-          <div style={{ color: "#6d8a78", fontSize: 14, textAlign: "center", padding: "20px 0" }}>
+          <div style={{ color: "#6B7890", fontSize: 14, textAlign: "center", padding: "20px 0" }}>
             Questa squadra non ha ancora giocatori in rosa.
           </div>
         )}
@@ -2272,8 +2181,8 @@ function MatchSetupScreen({ data, team, onBack, onConfirm }) {
           <div
             key={p.id}
             style={{
-              background: "#152e21",
-              border: "1px solid #2c4a37",
+              background: "#111827",
+              border: "1px solid #243044",
               borderRadius: 10,
               padding: "10px 14px",
               display: "flex",
@@ -2289,8 +2198,8 @@ function MatchSetupScreen({ data, team, onBack, onConfirm }) {
                   width: 30,
                   height: 30,
                   borderRadius: "50%",
-                  background: "#0f2318",
-                  border: "1px solid #3a5c46",
+                  background: "#0D1320",
+                  border: "1px solid #33415A",
                   color: "#e8a33d",
                   display: "flex",
                   alignItems: "center",
@@ -2303,8 +2212,8 @@ function MatchSetupScreen({ data, team, onBack, onConfirm }) {
                 {p.number || "-"}
               </div>
               <div>
-                <div style={{ color: "#f5f3ee", fontSize: 14, fontWeight: 600 }}>{p.name}</div>
-                <div style={{ color: "#8fab9a", fontSize: 11.5 }}>{p.position || "—"}</div>
+                <div style={{ color: "#EAF0F8", fontSize: 14, fontWeight: 600 }}>{p.name}</div>
+                <div style={{ color: "#8C9AB0", fontSize: 11.5 }}>{p.position || "—"}</div>
               </div>
             </div>
             <div style={{ display: "flex", gap: 6 }}>
@@ -2315,9 +2224,9 @@ function MatchSetupScreen({ data, team, onBack, onConfirm }) {
                   style={{
                     padding: "6px 10px",
                     borderRadius: 6,
-                    border: statusMap[p.id] === s.id ? `1px solid ${s.color}` : "1px solid #3a5c46",
-                    background: statusMap[p.id] === s.id ? "#0f2318" : "transparent",
-                    color: statusMap[p.id] === s.id ? s.color : "#8fab9a",
+                    border: statusMap[p.id] === s.id ? `1px solid ${s.color}` : "1px solid #33415A",
+                    background: statusMap[p.id] === s.id ? "#0D1320" : "transparent",
+                    color: statusMap[p.id] === s.id ? s.color : "#8C9AB0",
                     fontSize: 11.5,
                     fontWeight: 700,
                   }}
@@ -2339,8 +2248,8 @@ function MatchSetupScreen({ data, team, onBack, onConfirm }) {
           padding: "14px 0",
           borderRadius: 10,
           border: "none",
-          background: roster.length ? "#3fae68" : "#2c4a37",
-          color: "#0f2318",
+          background: roster.length ? "#3fae68" : "#243044",
+          color: "#0D1320",
           fontWeight: 700,
           fontSize: 15,
         }}
@@ -2664,7 +2573,7 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
         setExportBusy(false);
         return;
       }
-      const wb = generateReportWorkbook(team, match, players, ourScore);
+      const wb = buildWorkbook(team, match, players, ourScore);
       const safe = (s) => (s || "avversario").toString().replace(/[^a-z0-9]+/gi, "_");
       downloadWorkbook(`Report_${safe(team.name)}_vs_${safe(match.opponent)}.xlsx`, wb);
     } catch (e) {
@@ -2679,7 +2588,7 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
         <button onClick={onBack} style={backBtnStyle}>
           ← Rosa
         </button>
-        <div style={{ color: "#8fab9a", fontSize: 13 }}>
+        <div style={{ color: "#8C9AB0", fontSize: 13 }}>
           {team.name} {match.opponent ? `vs ${match.opponent}` : ""}
         </div>
       </div>
@@ -2690,8 +2599,8 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          background: "#152e21",
-          border: "1px solid #2c4a37",
+          background: "#111827",
+          border: "1px solid #243044",
           borderRadius: 12,
           padding: "12px 16px",
           marginBottom: 8,
@@ -2699,17 +2608,17 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
           gap: 10,
         }}
       >
-        <div style={{ fontFamily: "'Space Mono', monospace", fontSize: 20, color: "#f5f3ee", fontWeight: 700 }}>
+        <div style={{ fontFamily: "'Space Mono', monospace", fontSize: 20, color: "#EAF0F8", fontWeight: 700 }}>
           {team.name.split(" ")[0]} <span style={{ color: "#3fae68" }}>{ourScore}</span>
           {"  –  "}
           <span style={{ color: "#c1443b" }}>{match.opponentGoals || 0}</span> {match.opponent || "Avversario"}
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <span style={{ color: "#8fab9a", fontSize: 11.5 }}>{oppCfg.label}:</span>
+          <span style={{ color: "#8C9AB0", fontSize: 11.5 }}>{oppCfg.label}:</span>
           <button
             onClick={removeOpponentGoal}
             disabled={match.matchEnded}
-            style={{ padding: "4px 9px", borderRadius: 6, border: "1px solid #3a5c46", background: "transparent", color: match.matchEnded ? "#3a5c46" : "#8fab9a" }}
+            style={{ padding: "4px 9px", borderRadius: 6, border: "1px solid #33415A", background: "transparent", color: match.matchEnded ? "#33415A" : "#8C9AB0" }}
           >
             −
           </button>
@@ -2737,7 +2646,7 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
         {exportMsg && (
           <div style={{ color: "#e8c33d", fontSize: 12, display: "flex", alignItems: "center", gap: 8 }}>
             {exportMsg}
-            <button onClick={onOpenPlans} style={{ padding: "5px 10px", borderRadius: 6, border: "none", background: "#e8a33d", color: "#152e21", fontWeight: 700, fontSize: 11.5 }}>
+            <button onClick={onOpenPlans} style={{ padding: "5px 10px", borderRadius: 6, border: "none", background: "#e8a33d", color: "#111827", fontWeight: 700, fontSize: 11.5 }}>
               Vedi piani
             </button>
           </div>
@@ -2746,7 +2655,7 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
           <button
             disabled={exportBusy}
             onClick={handleDownloadReport}
-            style={{ padding: "8px 14px", borderRadius: 8, border: "1px solid #3fae68", background: "#152e21", color: "#3fae68", fontSize: 12.5, fontWeight: 700 }}
+            style={{ padding: "8px 14px", borderRadius: 8, border: "1px solid #3fae68", background: "#111827", color: "#3fae68", fontSize: 12.5, fontWeight: 700 }}
           >
             {exportBusy ? "Verifica piano…" : "⬇ Scarica report partita (Excel)"}
           </button>
@@ -2761,6 +2670,10 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
         )}
       </div>
 
+      {match.matchEnded && (
+        <ReportView team={team} match={match} players={players} ourScore={ourScore} consumeExport={callConsumeExport} onOpenPlans={onOpenPlans} />
+      )}
+
       <input
         value={match.opponent}
         onChange={(e) => updateMatch({ opponent: e.target.value })}
@@ -2771,9 +2684,9 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
           marginBottom: 12,
           padding: "6px 12px",
           borderRadius: 8,
-          border: "1px solid #2c4a37",
+          border: "1px solid #243044",
           background: "transparent",
-          color: "#8fab9a",
+          color: "#8C9AB0",
           fontSize: 12,
         }}
       />
@@ -2788,8 +2701,8 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
       {match.matchEnded ? (
         <div
           style={{
-            background: "linear-gradient(180deg,#0d1f16,#0a1810)",
-            border: "1px solid #2c4a37",
+            background: "linear-gradient(180deg,#090D16,#090D16)",
+            border: "1px solid #243044",
             borderRadius: 14,
             padding: "20px",
             textAlign: "center",
@@ -2806,8 +2719,8 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
       ) : (
         <div
           style={{
-            background: "linear-gradient(180deg,#0d1f16,#0a1810)",
-            border: "1px solid #2c4a37",
+            background: "linear-gradient(180deg,#090D16,#090D16)",
+            border: "1px solid #243044",
             borderRadius: 14,
             padding: "16px 20px",
             marginBottom: 18,
@@ -2835,9 +2748,9 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
                     style={{
                       padding: "7px 11px",
                       borderRadius: 7,
-                      border: i === match.periodIndex ? "1px solid #e8a33d" : "1px solid #3a5c46",
-                      background: i === match.periodIndex ? "#2a3d24" : "transparent",
-                      color: st === "ended" ? "#3fae68" : "#f5f3ee",
+                      border: i === match.periodIndex ? "1px solid #e8a33d" : "1px solid #33415A",
+                      background: i === match.periodIndex ? "#2A2416" : "transparent",
+                      color: st === "ended" ? "#3fae68" : "#EAF0F8",
                       fontSize: 12,
                     }}
                   >
@@ -2852,7 +2765,7 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
             {currentStatus === "pending" && (
               <button
                 onClick={startPeriod}
-                style={{ padding: "12px 24px", borderRadius: 9, border: "none", background: "#3fae68", color: "#0f2318", fontWeight: 700, fontSize: 14 }}
+                style={{ padding: "12px 24px", borderRadius: 9, border: "none", background: "#3fae68", color: "#0D1320", fontWeight: 700, fontSize: 14 }}
               >
                 ▶ Inizia {currentPeriod.label}
               </button>
@@ -2866,7 +2779,7 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
                     borderRadius: 9,
                     border: "none",
                     background: match.running ? "#e8a33d" : "#3fae68",
-                    color: "#0f2318",
+                    color: "#0D1320",
                     fontWeight: 700,
                     fontSize: 14,
                   }}
@@ -2883,19 +2796,19 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
             )}
             {currentStatus === "ended" && (
               <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-                <span style={{ color: "#8fab9a", fontSize: 12.5 }}>{currentPeriod.label} conclus{currentPeriod.label.endsWith("a") ? "a" : "o"}. Prossimo passo:</span>
+                <span style={{ color: "#8C9AB0", fontSize: 12.5 }}>{currentPeriod.label} conclus{currentPeriod.label.endsWith("a") ? "a" : "o"}. Prossimo passo:</span>
                 {(NEXT_OPTIONS[team.sport][match.periodIndex] || []).map((opt) => (
                   <button
                     key={opt.index}
                     onClick={() => goToPeriod(opt.index)}
-                    style={{ padding: "10px 18px", borderRadius: 8, border: "1px solid #e8a33d", background: "#2a3d24", color: "#e8a33d", fontWeight: 700, fontSize: 13 }}
+                    style={{ padding: "10px 18px", borderRadius: 8, border: "1px solid #e8a33d", background: "#2A2416", color: "#e8a33d", fontWeight: 700, fontSize: 13 }}
                   >
                     {opt.label}
                   </button>
                 ))}
                 <button
                   onClick={endMatch}
-                  style={{ padding: "10px 16px", borderRadius: 8, border: "1px solid #3a5c46", background: "transparent", color: "#8fab9a", fontSize: 13 }}
+                  style={{ padding: "10px 16px", borderRadius: 8, border: "1px solid #33415A", background: "transparent", color: "#8C9AB0", fontSize: 13 }}
                 >
                   Termina partita
                 </button>
@@ -2908,7 +2821,7 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
       <div style={{ display: "flex", gap: 18, flexWrap: "wrap", alignItems: "flex-start" }}>
         {/* LEFT: field / court */}
         <div className="cs-field-col" style={{ flex: "1 1 380px", minWidth: 280 }}>
-          <div style={{ color: "#8fab9a", fontSize: 12, marginBottom: 8 }}>
+          <div style={{ color: "#8C9AB0", fontSize: 12, marginBottom: 8 }}>
             {match.matchEnded ? "Partita conclusa: il campo non è più modificabile." : "Tocca il campo per registrare un tiro: sceglierai numero e risultato lì stesso."}
           </div>
           <div style={{ position: "relative" }}>
@@ -2944,15 +2857,15 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
                 <div
                   onClick={(e) => e.stopPropagation()}
                   style={{
-                    background: "#152e21",
-                    border: "1px solid #2c4a37",
+                    background: "#111827",
+                    border: "1px solid #243044",
                     borderRadius: 12,
                     padding: 14,
                     width: "100%",
                     maxWidth: 320,
                   }}
                 >
-                  <div style={{ color: "#8fab9a", fontSize: 11.5, fontWeight: 600, marginBottom: 6 }}>1. NUMERO TIRATORE</div>
+                  <div style={{ color: "#8C9AB0", fontSize: 11.5, fontWeight: 600, marginBottom: 6 }}>1. NUMERO TIRATORE</div>
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 14 }}>
                     {sortPlayers(players, team.sport).map((p) => (
                       <button
@@ -2962,9 +2875,9 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
                           width: 40,
                           height: 40,
                           borderRadius: "50%",
-                          border: tapPlayerId === p.id ? "2px solid #e8a33d" : "1px solid #3a5c46",
-                          background: tapPlayerId === p.id ? "#2a3d24" : "#0f2318",
-                          color: tapPlayerId === p.id ? "#e8a33d" : "#f5f3ee",
+                          border: tapPlayerId === p.id ? "2px solid #e8a33d" : "1px solid #33415A",
+                          background: tapPlayerId === p.id ? "#2A2416" : "#0D1320",
+                          color: tapPlayerId === p.id ? "#e8a33d" : "#EAF0F8",
                           fontFamily: "'Space Mono', monospace",
                           fontWeight: 700,
                           fontSize: 13,
@@ -2977,7 +2890,7 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
 
                   {isKeeperTap ? (
                     <>
-                      <div style={{ color: "#8fab9a", fontSize: 11.5, fontWeight: 600, marginBottom: 6 }}>2. AZIONE PORTIERE</div>
+                      <div style={{ color: "#8C9AB0", fontSize: 11.5, fontWeight: 600, marginBottom: 6 }}>2. AZIONE PORTIERE</div>
                       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                         <button
                           onClick={() => {
@@ -2990,7 +2903,7 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
                             padding: "10px 8px",
                             borderRadius: 8,
                             border: "1px solid #5b9bd5",
-                            background: "#0f2318",
+                            background: "#0D1320",
                             color: "#5b9bd5",
                             fontSize: 12.5,
                             fontWeight: 700,
@@ -3009,7 +2922,7 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
                             padding: "10px 8px",
                             borderRadius: 8,
                             border: "1px solid #c1443b",
-                            background: "#0f2318",
+                            background: "#0D1320",
                             color: "#c1443b",
                             fontSize: 12.5,
                             fontWeight: 700,
@@ -3023,14 +2936,14 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
                           setTapMenu(null);
                           setTapPlayerId(null);
                         }}
-                        style={{ marginTop: 12, width: "100%", padding: "8px 0", borderRadius: 8, border: "1px solid #3a5c46", background: "transparent", color: "#8fab9a", fontSize: 12.5 }}
+                        style={{ marginTop: 12, width: "100%", padding: "8px 0", borderRadius: 8, border: "1px solid #33415A", background: "transparent", color: "#8C9AB0", fontSize: 12.5 }}
                       >
                         Annulla
                       </button>
                     </>
                   ) : !pendingGoal ? (
                     <>
-                      <div style={{ color: "#8fab9a", fontSize: 11.5, fontWeight: 600, marginBottom: 6 }}>2. RISULTATO TIRO</div>
+                      <div style={{ color: "#8C9AB0", fontSize: 11.5, fontWeight: 600, marginBottom: 6 }}>2. RISULTATO TIRO</div>
                       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                         {sportCfg.shotTypes
                           .filter((st) => st.id !== "FT")
@@ -3052,8 +2965,8 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
                                 padding: "10px 8px",
                                 borderRadius: 8,
                                 border: `1px solid ${st.color}`,
-                                background: tapPlayerId ? "#0f2318" : "transparent",
-                                color: tapPlayerId ? st.color : "#3a5c46",
+                                background: tapPlayerId ? "#0D1320" : "transparent",
+                                color: tapPlayerId ? st.color : "#33415A",
                                 fontSize: 12.5,
                                 fontWeight: 700,
                               }}
@@ -3067,14 +2980,14 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
                           setTapMenu(null);
                           setTapPlayerId(null);
                         }}
-                        style={{ marginTop: 12, width: "100%", padding: "8px 0", borderRadius: 8, border: "1px solid #3a5c46", background: "transparent", color: "#8fab9a", fontSize: 12.5 }}
+                        style={{ marginTop: 12, width: "100%", padding: "8px 0", borderRadius: 8, border: "1px solid #33415A", background: "transparent", color: "#8C9AB0", fontSize: 12.5 }}
                       >
                         Annulla
                       </button>
                     </>
                   ) : (
                     <>
-                      <div style={{ color: "#8fab9a", fontSize: 11.5, fontWeight: 600, marginBottom: 6 }}>3. ASSIST? (opzionale)</div>
+                      <div style={{ color: "#8C9AB0", fontSize: 11.5, fontWeight: 600, marginBottom: 6 }}>3. ASSIST? (opzionale)</div>
                       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                         {sortPlayers(players, team.sport)
                           .filter((p) => p.id !== pendingGoal.playerId)
@@ -3091,9 +3004,9 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
                                 width: 40,
                                 height: 40,
                                 borderRadius: "50%",
-                                border: "1px solid #3a5c46",
-                                background: "#0f2318",
-                                color: "#f5f3ee",
+                                border: "1px solid #33415A",
+                                background: "#0D1320",
+                                color: "#EAF0F8",
                                 fontFamily: "'Space Mono', monospace",
                                 fontWeight: 700,
                                 fontSize: 13,
@@ -3110,7 +3023,7 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
                           setTapMenu(null);
                           setTapPlayerId(null);
                         }}
-                        style={{ marginTop: 12, width: "100%", padding: "8px 0", borderRadius: 8, border: "1px solid #3fae68", background: "#152e21", color: "#3fae68", fontSize: 12.5, fontWeight: 700 }}
+                        style={{ marginTop: 12, width: "100%", padding: "8px 0", borderRadius: 8, border: "1px solid #3fae68", background: "#111827", color: "#3fae68", fontSize: 12.5, fontWeight: 700 }}
                       >
                         Nessun assist / Conferma gol
                       </button>
@@ -3131,8 +3044,8 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
                   padding: "11px 0",
                   borderRadius: 8,
                   border: "1px solid #3fae68",
-                  background: !match.matchEnded ? "#152e21" : "transparent",
-                  color: !match.matchEnded ? "#3fae68" : "#3a5c46",
+                  background: !match.matchEnded ? "#111827" : "transparent",
+                  color: !match.matchEnded ? "#3fae68" : "#33415A",
                   fontWeight: 700,
                   fontSize: 13,
                 }}
@@ -3155,9 +3068,9 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
                 >
                   <div
                     onClick={(e) => e.stopPropagation()}
-                    style={{ background: "#152e21", border: "1px solid #2c4a37", borderRadius: 12, padding: 14, width: "100%", maxWidth: 320 }}
+                    style={{ background: "#111827", border: "1px solid #243044", borderRadius: 12, padding: 14, width: "100%", maxWidth: 320 }}
                   >
-                    <div style={{ color: "#8fab9a", fontSize: 11.5, fontWeight: 600, marginBottom: 6 }}>NUMERO TIRATORE (Tiro Libero)</div>
+                    <div style={{ color: "#8C9AB0", fontSize: 11.5, fontWeight: 600, marginBottom: 6 }}>NUMERO TIRATORE (Tiro Libero)</div>
                     <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 14 }}>
                       {sortPlayers(players, team.sport).map((p) => (
                         <button
@@ -3170,9 +3083,9 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
                             width: 40,
                             height: 40,
                             borderRadius: "50%",
-                            border: "1px solid #3a5c46",
-                            background: "#0f2318",
-                            color: "#f5f3ee",
+                            border: "1px solid #33415A",
+                            background: "#0D1320",
+                            color: "#EAF0F8",
                             fontFamily: "'Space Mono', monospace",
                             fontWeight: 700,
                             fontSize: 13,
@@ -3184,7 +3097,7 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
                     </div>
                     <button
                       onClick={() => setFtMenu(false)}
-                      style={{ width: "100%", padding: "8px 0", borderRadius: 8, border: "1px solid #3a5c46", background: "transparent", color: "#8fab9a", fontSize: 12.5 }}
+                      style={{ width: "100%", padding: "8px 0", borderRadius: 8, border: "1px solid #33415A", background: "transparent", color: "#8C9AB0", fontSize: 12.5 }}
                     >
                       Annulla
                     </button>
@@ -3218,18 +3131,18 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
                 </div>
                 <div style={{ display: "grid", gap: 8, marginBottom: 18 }}>
                   {onPitchPlayers.length === 0 ? (
-                    <div style={{ color: "#6d8a78", fontSize: 12.5, padding: "6px 2px" }}>Nessun giocatore in campo.</div>
+                    <div style={{ color: "#6B7890", fontSize: 12.5, padding: "6px 2px" }}>Nessun giocatore in campo.</div>
                   ) : (
                     onPitchPlayers.map(renderRow)
                   )}
                 </div>
 
-                <div style={{ color: "#8fab9a", fontWeight: 700, fontSize: 12.5, letterSpacing: 0.5, marginBottom: 6 }}>
+                <div style={{ color: "#8C9AB0", fontWeight: 700, fontSize: 12.5, letterSpacing: 0.5, marginBottom: 6 }}>
                   PANCHINA ({benchPlayers.length})
                 </div>
                 <div style={{ display: "grid", gap: 8 }}>
                   {benchPlayers.length === 0 ? (
-                    <div style={{ color: "#6d8a78", fontSize: 12.5, padding: "6px 2px" }}>Nessun giocatore in panchina.</div>
+                    <div style={{ color: "#6B7890", fontSize: 12.5, padding: "6px 2px" }}>Nessun giocatore in panchina.</div>
                   ) : (
                     benchPlayers.map(renderRow)
                   )}
@@ -3259,16 +3172,16 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
                 >
                   <div
                     onClick={(e) => e.stopPropagation()}
-                    style={{ background: "#152e21", border: "1px solid #2c4a37", borderRadius: 12, padding: 16, width: "100%", maxWidth: 340 }}
+                    style={{ background: "#111827", border: "1px solid #243044", borderRadius: 12, padding: 16, width: "100%", maxWidth: 340 }}
                   >
-                    <div style={{ color: "#f5f3ee", fontWeight: 700, fontSize: 14, marginBottom: 4 }}>
+                    <div style={{ color: "#EAF0F8", fontWeight: 700, fontSize: 14, marginBottom: 4 }}>
                       Cambio per #{initiator.number} {initiator.name}
                     </div>
-                    <div style={{ color: "#8fab9a", fontSize: 12, marginBottom: 12 }}>
+                    <div style={{ color: "#8C9AB0", fontSize: 12, marginBottom: 12 }}>
                       {initiator.onPitch ? "Scegli chi entra al suo posto:" : "Scegli chi esce per farlo entrare:"}
                     </div>
                     <div style={{ display: "grid", gap: 6 }}>
-                      {candidates.length === 0 && <div style={{ color: "#6d8a78", fontSize: 12.5 }}>Nessun giocatore disponibile.</div>}
+                      {candidates.length === 0 && <div style={{ color: "#6B7890", fontSize: 12.5 }}>Nessun giocatore disponibile.</div>}
                       {candidates.map((c) => (
                         <button
                           key={c.id}
@@ -3277,19 +3190,19 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
                             textAlign: "left",
                             padding: "10px 12px",
                             borderRadius: 8,
-                            border: "1px solid #3a5c46",
-                            background: "#0f2318",
-                            color: "#f5f3ee",
+                            border: "1px solid #33415A",
+                            background: "#0D1320",
+                            color: "#EAF0F8",
                             fontSize: 13,
                           }}
                         >
-                          #{c.number} {c.name} <span style={{ color: "#8fab9a", fontSize: 11.5 }}>({c.onPitch ? "in campo" : "panchina"})</span>
+                          #{c.number} {c.name} <span style={{ color: "#8C9AB0", fontSize: 11.5 }}>({c.onPitch ? "in campo" : "panchina"})</span>
                         </button>
                       ))}
                     </div>
                     <button
                       onClick={() => setSubFor(null)}
-                      style={{ marginTop: 12, width: "100%", padding: "8px 0", borderRadius: 8, border: "1px solid #3a5c46", background: "transparent", color: "#8fab9a", fontSize: 12.5 }}
+                      style={{ marginTop: 12, width: "100%", padding: "8px 0", borderRadius: 8, border: "1px solid #33415A", background: "transparent", color: "#8C9AB0", fontSize: 12.5 }}
                     >
                       Annulla
                     </button>
@@ -3326,7 +3239,7 @@ function MatchHistoryScreen({ data, team, onBack, billing, onOpenPlans }) {
         setExportBusyId(null);
         return;
       }
-      const wb = generateReportWorkbook(team, entry.match, entry.players, entry.ourScore);
+      const wb = buildWorkbook(team, entry.match, entry.players, entry.ourScore);
       const safe = (s) => (s || "avversario").toString().replace(/[^a-z0-9]+/gi, "_");
       const safeDate = (entry.date || "").replace(/[^0-9a-z]+/gi, "-");
       downloadWorkbook(`Report_${safe(team.name)}_vs_${safe(entry.opponent)}_${safeDate}.xlsx`, wb);
@@ -3342,15 +3255,15 @@ function MatchHistoryScreen({ data, team, onBack, billing, onOpenPlans }) {
         <button onClick={onBack} style={backBtnStyle}>
           ← Squadre
         </button>
-        <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 26, color: "#f5f3ee", margin: "10px 0 4px" }}>
+        <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 26, color: "#EAF0F8", margin: "10px 0 4px" }}>
           STORICO <span style={{ color: "#e8a33d" }}>{team.name.toUpperCase()}</span>
         </div>
-        <div style={{ background: "#152e21", border: "1px solid #2c4a37", borderRadius: 12, padding: "26px 20px", marginTop: 20, textAlign: "center" }}>
-          <div style={{ color: "#f5f3ee", fontWeight: 700, fontSize: 15, marginBottom: 8 }}>Lo storico partite è una funzione Pro/Premium</div>
-          <div style={{ color: "#8fab9a", fontSize: 13, marginBottom: 16 }}>
+        <div style={{ background: "#111827", border: "1px solid #243044", borderRadius: 12, padding: "26px 20px", marginTop: 20, textAlign: "center" }}>
+          <div style={{ color: "#EAF0F8", fontWeight: 700, fontSize: 15, marginBottom: 8 }}>Lo storico partite è una funzione Pro/Premium</div>
+          <div style={{ color: "#8C9AB0", fontSize: 13, marginBottom: 16 }}>
             Le tue partite vengono comunque salvate: passa a un piano superiore in qualsiasi momento per consultarle.
           </div>
-          <button onClick={onOpenPlans} style={{ padding: "10px 18px", borderRadius: 8, border: "none", background: "#e8a33d", color: "#152e21", fontWeight: 700, fontSize: 13.5 }}>
+          <button onClick={onOpenPlans} style={{ padding: "10px 18px", borderRadius: 8, border: "none", background: "#e8a33d", color: "#111827", fontWeight: 700, fontSize: 13.5 }}>
             Vedi i piani
           </button>
         </div>
@@ -3363,52 +3276,60 @@ function MatchHistoryScreen({ data, team, onBack, billing, onOpenPlans }) {
       <button onClick={onBack} style={backBtnStyle}>
         ← Squadre
       </button>
-      <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 26, color: "#f5f3ee", margin: "10px 0 4px" }}>
+      <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 26, color: "#EAF0F8", margin: "10px 0 4px" }}>
         STORICO <span style={{ color: "#e8a33d" }}>{team.name.toUpperCase()}</span>
       </div>
-      <div style={{ color: "#8fab9a", fontSize: 13, marginBottom: 12 }}>
+      <div style={{ color: "#8C9AB0", fontSize: 13, marginBottom: 12 }}>
         {list.length} partit{list.length === 1 ? "a" : "e"} conclus{list.length === 1 ? "a" : "e"}
       </div>
       {exportMsg && (
         <div style={{ color: "#e8c33d", fontSize: 12.5, marginBottom: 14, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           {exportMsg}
-          <button onClick={onOpenPlans} style={{ padding: "5px 10px", borderRadius: 6, border: "none", background: "#e8a33d", color: "#152e21", fontWeight: 700, fontSize: 11.5 }}>
+          <button onClick={onOpenPlans} style={{ padding: "5px 10px", borderRadius: 6, border: "none", background: "#e8a33d", color: "#111827", fontWeight: 700, fontSize: 11.5 }}>
             Vedi piani
           </button>
         </div>
       )}
 
+      {list.length > 0 && (billing.plan === "premium" ? (
+        <StatsView team={team} entries={data.matchHistory[team.id]} consumeExport={callConsumeExport} />
+      ) : (
+        <p style={{ color: "#8C9AB0", fontSize: 13 }}>
+          Le statistiche mensili e stagionali sono nel piano Premium. <button onClick={onOpenPlans}>Vedi piani</button>
+        </p>
+      ))}
+
       {list.length === 0 && (
-        <div style={{ color: "#6d8a78", fontSize: 14, padding: "30px 0", textAlign: "center" }}>
+        <div style={{ color: "#6B7890", fontSize: 14, padding: "30px 0", textAlign: "center" }}>
           Nessuna partita conclusa ancora. Le partite terminate compariranno qui.
         </div>
       )}
 
       <div style={{ display: "grid", gap: 10 }}>
         {list.map((entry) => (
-          <div key={entry.id} style={{ background: "#152e21", border: "1px solid #2c4a37", borderRadius: 12, padding: "14px 16px" }}>
+          <div key={entry.id} style={{ background: "#111827", border: "1px solid #243044", borderRadius: 12, padding: "14px 16px" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
               <div>
-                <div style={{ color: "#f5f3ee", fontWeight: 700, fontSize: 15 }}>
+                <div style={{ color: "#EAF0F8", fontWeight: 700, fontSize: 15 }}>
                   {team.name} <span style={{ color: "#3fae68" }}>{entry.ourScore}</span>
                   {"  –  "}
                   <span style={{ color: "#c1443b" }}>{entry.opponentGoals}</span> {entry.opponent || "Avversario"}
                 </div>
-                <div style={{ color: "#8fab9a", fontSize: 12 }}>
+                <div style={{ color: "#8C9AB0", fontSize: 12 }}>
                   {entry.date || "-"} · {entry.startTime || "-"} — {entry.endTime || "-"}
                 </div>
               </div>
               <div style={{ display: "flex", gap: 8 }}>
                 <button
                   onClick={() => setExpandedId(expandedId === entry.id ? null : entry.id)}
-                  style={{ padding: "7px 12px", borderRadius: 7, border: "1px solid #3a5c46", background: "transparent", color: "#cfe0d4", fontSize: 12.5 }}
+                  style={{ padding: "7px 12px", borderRadius: 7, border: "1px solid #33415A", background: "transparent", color: "#C9D4E5", fontSize: 12.5 }}
                 >
                   {expandedId === entry.id ? "Chiudi" : "Dettagli"}
                 </button>
                 <button
                   disabled={exportBusyId === entry.id}
                   onClick={() => download(entry)}
-                  style={{ padding: "7px 12px", borderRadius: 7, border: "1px solid #3fae68", background: "#0f2318", color: "#3fae68", fontWeight: 700, fontSize: 12.5 }}
+                  style={{ padding: "7px 12px", borderRadius: 7, border: "1px solid #3fae68", background: "#0D1320", color: "#3fae68", fontWeight: 700, fontSize: 12.5 }}
                 >
                   {exportBusyId === entry.id ? "Verifica…" : "⬇ Excel"}
                 </button>
@@ -3416,6 +3337,7 @@ function MatchHistoryScreen({ data, team, onBack, billing, onOpenPlans }) {
             </div>
             {expandedId === entry.id && (
               <div style={{ marginTop: 12 }}>
+                <ReportView team={team} match={entry.match} players={entry.players} ourScore={entry.ourScore} consumeExport={callConsumeExport} onOpenPlans={onOpenPlans} />
                 <EventLog events={entry.match.events || []} canUndo={false} canRedo={false} onUndo={() => {}} onRedo={() => {}} />
               </div>
             )}
@@ -3429,9 +3351,9 @@ function MatchHistoryScreen({ data, team, onBack, billing, onOpenPlans }) {
 function EventLog({ events, canUndo, canRedo, onUndo, onRedo }) {  const lastEvent = events[events.length - 1] || null;
 
   return (
-    <div style={{ marginTop: 20, background: "#152e21", border: "1px solid #2c4a37", borderRadius: 12, padding: 16 }}>
-      <div style={{ color: "#f5f3ee", fontWeight: 700, fontSize: 14, marginBottom: 4 }}>Cronologia Eventi</div>
-      <div style={{ color: "#8fab9a", fontSize: 11.5, marginBottom: 12 }}>
+    <div style={{ marginTop: 20, background: "#111827", border: "1px solid #243044", borderRadius: 12, padding: 16 }}>
+      <div style={{ color: "#EAF0F8", fontWeight: 700, fontSize: 14, marginBottom: 4 }}>Cronologia Eventi</div>
+      <div style={{ color: "#8C9AB0", fontSize: 11.5, marginBottom: 12 }}>
         Le frecce annullano o ripristinano l'ultimo evento registrato (es. un gol assegnato per errore).
       </div>
 
@@ -3443,29 +3365,29 @@ function EventLog({ events, canUndo, canRedo, onUndo, onRedo }) {  const lastEve
           style={{
             padding: "10px 14px",
             borderRadius: 8,
-            border: canUndo ? "1px solid #c1443b" : "1px solid #2c4a37",
+            border: canUndo ? "1px solid #c1443b" : "1px solid #243044",
             background: "transparent",
-            color: canUndo ? "#c1443b" : "#3a5c46",
+            color: canUndo ? "#c1443b" : "#33415A",
             fontSize: 16,
             fontWeight: 700,
           }}
         >
           ‹ Annulla
         </button>
-        <div style={{ flex: 1, background: "#0f2318", border: "1px solid #2c4a37", borderRadius: 8, padding: "10px 14px", textAlign: "center" }}>
+        <div style={{ flex: 1, background: "#0D1320", border: "1px solid #243044", borderRadius: 8, padding: "10px 14px", textAlign: "center" }}>
           {lastEvent ? (
             <>
-              <div style={{ color: "#8fab9a", fontSize: 11 }}>
+              <div style={{ color: "#8C9AB0", fontSize: 11 }}>
                 Ultimo evento · {pad2(lastEvent.minute)}':{pad2(lastEvent.second)}"
               </div>
               <div style={{ color: "#e8a33d", fontWeight: 700, fontSize: 15, marginTop: 2 }}>{lastEvent.type}</div>
-              <div style={{ color: "#f5f3ee", fontSize: 13 }}>
+              <div style={{ color: "#EAF0F8", fontSize: 13 }}>
                 {lastEvent.player}
                 {lastEvent.details ? ` — ${lastEvent.details}` : ""}
               </div>
             </>
           ) : (
-            <div style={{ color: "#6d8a78", fontSize: 12.5 }}>Nessun evento registrato ancora.</div>
+            <div style={{ color: "#6B7890", fontSize: 12.5 }}>Nessun evento registrato ancora.</div>
           )}
         </div>
         <button
@@ -3475,9 +3397,9 @@ function EventLog({ events, canUndo, canRedo, onUndo, onRedo }) {  const lastEve
           style={{
             padding: "10px 14px",
             borderRadius: 8,
-            border: canRedo ? "1px solid #3fae68" : "1px solid #2c4a37",
+            border: canRedo ? "1px solid #3fae68" : "1px solid #243044",
             background: "transparent",
-            color: canRedo ? "#3fae68" : "#3a5c46",
+            color: canRedo ? "#3fae68" : "#33415A",
             fontSize: 16,
             fontWeight: 700,
           }}
@@ -3497,17 +3419,17 @@ function EventLog({ events, canUndo, canRedo, onUndo, onRedo }) {  const lastEve
                 gap: 8,
                 padding: "6px 10px",
                 borderRadius: 6,
-                background: i === events.length - 1 ? "#2a3d24" : "transparent",
+                background: i === events.length - 1 ? "#2A2416" : "transparent",
                 border: i === events.length - 1 ? "1px solid #e8a33d" : "1px solid transparent",
                 fontSize: 12.5,
               }}
             >
-              <span style={{ color: "#8fab9a", fontFamily: "'Space Mono', monospace", minWidth: 54 }}>
+              <span style={{ color: "#8C9AB0", fontFamily: "'Space Mono', monospace", minWidth: 54 }}>
                 {pad2(ev.minute)}':{pad2(ev.second)}"
               </span>
               <span style={{ color: "#e8a33d", flex: "0 0 130px" }}>{ev.type}</span>
-              <span style={{ color: "#f5f3ee", flex: 1 }}>{ev.player}</span>
-              <span style={{ color: "#8fab9a" }}>{ev.details}</span>
+              <span style={{ color: "#EAF0F8", flex: 1 }}>{ev.player}</span>
+              <span style={{ color: "#8C9AB0" }}>{ev.details}</span>
             </div>
           ))}
         </div>
@@ -3526,17 +3448,17 @@ function PenaltyShootout({ match, addPenalty, endMatch, teamName, opponent }) {
   return (
     <div
       style={{
-        background: "linear-gradient(180deg,#0d1f16,#0a1810)",
-        border: "1px solid #2c4a37",
+        background: "linear-gradient(180deg,#090D16,#090D16)",
+        border: "1px solid #243044",
         borderRadius: 14,
         padding: "18px 20px",
         marginBottom: 18,
       }}
     >
-      <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 20, color: "#f5f3ee", marginBottom: 4 }}>
+      <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 20, color: "#EAF0F8", marginBottom: 4 }}>
         RIGORI
       </div>
-      <div style={{ color: "#8fab9a", fontSize: 13, marginBottom: 14 }}>
+      <div style={{ color: "#8C9AB0", fontSize: 13, marginBottom: 14 }}>
         {teamName} <span style={{ color: "#3fae68", fontWeight: 700 }}>{ourScore}</span> —{" "}
         <span style={{ color: "#c1443b", fontWeight: 700 }}>{oppScore}</span> {opponent || "Avversario"}
       </div>
@@ -3581,7 +3503,7 @@ function PenaltyShootout({ match, addPenalty, endMatch, teamName, opponent }) {
 
       <button
         onClick={endMatch}
-        style={{ marginTop: 16, padding: "10px 18px", borderRadius: 8, border: "1px solid #3a5c46", background: "transparent", color: "#8fab9a", fontSize: 13 }}
+        style={{ marginTop: 16, padding: "10px 18px", borderRadius: 8, border: "1px solid #33415A", background: "transparent", color: "#8C9AB0", fontSize: 13 }}
       >
         Termina partita
       </button>
@@ -3592,15 +3514,15 @@ const penBtnStyle = (color) => ({
   padding: "9px 14px",
   borderRadius: 8,
   border: `1px solid ${color}`,
-  background: "#152e21",
+  background: "#111827",
   color,
   fontWeight: 700,
   fontSize: 12.5,
 });
-const thStyle = { textAlign: "center", color: "#8fab9a", padding: "6px 4px", borderBottom: "1px solid #2c4a37" };
-const tdStyle = { textAlign: "center", color: "#f5f3ee", padding: "6px 4px", borderBottom: "1px solid #1c3324" };
+const thStyle = { textAlign: "center", color: "#8C9AB0", padding: "6px 4px", borderBottom: "1px solid #243044" };
+const tdStyle = { textAlign: "center", color: "#EAF0F8", padding: "6px 4px", borderBottom: "1px solid #1C2537" };
 function ResultBadge({ value }) {
-  if (!value) return <span style={{ color: "#3a5c46" }}>—</span>;
+  if (!value) return <span style={{ color: "#33415A" }}>—</span>;
   return value === "G" ? (
     <span style={{ color: "#3fae68", fontWeight: 700 }}>● Gol</span>
   ) : (
@@ -3633,11 +3555,11 @@ export function ShotSurface({ sport, sportCfg, onTap, shotEvents }) {
         aspectRatio: isBasketball ? `${COURT_BASKETBALL_RATIO} / 1` : "2 / 3",
         background: isBasketball
           ? `url(${courtBasketballImg})`
-          : "#1f4a2f",
+          : "#0E1524",
         backgroundSize: "100% 100%",
         backgroundPosition: "center",
         backgroundRepeat: "no-repeat",
-        border: "2px solid #cfe0d4",
+        border: "2px solid #C9D4E5",
         borderRadius: 10,
         cursor: "crosshair",
         overflow: "hidden",
@@ -3702,7 +3624,7 @@ function SoccerShotLines({ shotEvents }) {
         return (
           <g key={ev.id}>
             <line x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} stroke={l.color} strokeWidth={l.goal ? 2.2 : 1.6} strokeDasharray={l.dashed ? "5 3" : undefined} strokeLinecap="round" opacity={0.95} />
-            <circle cx={l.x1} cy={l.y1} r={l.goal ? 4 : 3} fill={l.color} stroke="#0f2318" strokeWidth={0.8} />
+            <circle cx={l.x1} cy={l.y1} r={l.goal ? 4 : 3} fill={l.color} stroke="#0D1320" strokeWidth={0.8} />
           </g>
         );
       })}
@@ -3713,7 +3635,7 @@ function SoccerShotLines({ shotEvents }) {
 export function ShotLegend() {
   const items = [["In porta", "#4ade80"], ["Gol", "#ffffff"], ["Fuori", "#ff5a4f"]];
   return (
-    <div style={{ display: "flex", gap: 14, flexWrap: "wrap", justifyContent: "center", marginTop: 8, color: "#8fab9a", fontSize: 12 }}>
+    <div style={{ display: "flex", gap: 14, flexWrap: "wrap", justifyContent: "center", marginTop: 8, color: "#8C9AB0", fontSize: 12 }}>
       {items.map(([l, c]) => (
         <span key={l} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
           <span style={{ width: 16, height: 3, background: c }} />
@@ -3726,7 +3648,7 @@ export function ShotLegend() {
 }
 
 function SoccerFieldLines() {
-  const line = { stroke: "#cfe0d4", strokeWidth: 1, fill: "none", opacity: 0.75 };
+  const line = { stroke: "#C9D4E5", strokeWidth: 1, fill: "none", opacity: 0.75 };
   return (
     <svg viewBox="0 0 200 300" style={{ width: "100%", height: "100%", position: "absolute", top: 0, left: 0 }}>
       <rect x="2" y="2" width="196" height="296" style={line} />
@@ -3751,8 +3673,8 @@ function PlayerRow({ player: p, sportCfg, onOpenSub, onBump, locked }) {
   return (
     <div
       style={{
-        background: "#152e21",
-        border: "1px solid #2c4a37",
+        background: "#111827",
+        border: "1px solid #243044",
         borderRadius: 10,
         padding: "10px 12px",
       }}
@@ -3764,8 +3686,8 @@ function PlayerRow({ player: p, sportCfg, onOpenSub, onBump, locked }) {
               width: 26,
               height: 26,
               borderRadius: "50%",
-              background: "#0f2318",
-              border: "1px solid #3a5c46",
+              background: "#0D1320",
+              border: "1px solid #33415A",
               color: "#e8a33d",
               display: "flex",
               alignItems: "center",
@@ -3777,10 +3699,10 @@ function PlayerRow({ player: p, sportCfg, onOpenSub, onBump, locked }) {
           >
             {p.number || "-"}
           </div>
-          <div style={{ color: "#f5f3ee", fontWeight: 700, fontSize: 13.5 }}>{p.name}</div>
+          <div style={{ color: "#EAF0F8", fontWeight: 700, fontSize: 13.5 }}>{p.name}</div>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <div style={{ color: "#8fab9a", fontFamily: "'Space Mono', monospace", fontSize: 12.5 }}>{fmt(p.secondsPlayed)}</div>
+          <div style={{ color: "#8C9AB0", fontFamily: "'Space Mono', monospace", fontSize: 12.5 }}>{fmt(p.secondsPlayed)}</div>
           {expelled ? (
             <div
               style={{
@@ -3803,9 +3725,9 @@ function PlayerRow({ player: p, sportCfg, onOpenSub, onBump, locked }) {
                 fontSize: 11,
                 padding: "5px 9px",
                 borderRadius: 6,
-                border: p.onPitch ? "1px solid #3fae68" : "1px solid #3a5c46",
-                background: p.onPitch ? "#183823" : "transparent",
-                color: locked ? "#3a5c46" : p.onPitch ? "#3fae68" : "#8fab9a",
+                border: p.onPitch ? "1px solid #3fae68" : "1px solid #33415A",
+                background: p.onPitch ? "#172033" : "transparent",
+                color: locked ? "#33415A" : p.onPitch ? "#3fae68" : "#8C9AB0",
                 fontWeight: 700,
               }}
             >
@@ -3842,22 +3764,22 @@ function PlayerRow({ player: p, sportCfg, onOpenSub, onBump, locked }) {
 
 function Stat({ label, value, accent }) {
   return (
-    <div style={{ background: "#0f2318", border: "1px solid #2c4a37", borderRadius: 6, padding: "5px 8px", color: "#cfe0d4" }}>
+    <div style={{ background: "#0D1320", border: "1px solid #243044", borderRadius: 6, padding: "5px 8px", color: "#C9D4E5" }}>
       <span style={{ color: accent, fontWeight: 700, fontFamily: "'Space Mono', monospace" }}>{value}</span>{" "}
-      <span style={{ color: "#8fab9a" }}>{label}</span>
+      <span style={{ color: "#8C9AB0" }}>{label}</span>
     </div>
   );
 }
-function StatBump({ label, value, onDec, onInc, color = "#cfe0d4", disabled = false }) {
+function StatBump({ label, value, onDec, onInc, color = "#C9D4E5", disabled = false }) {
   return (
-    <div style={{ background: "#0f2318", border: "1px solid #2c4a37", borderRadius: 6, padding: "3px 6px", display: "flex", alignItems: "center", gap: 6, color: "#8fab9a" }}>
+    <div style={{ background: "#0D1320", border: "1px solid #243044", borderRadius: 6, padding: "3px 6px", display: "flex", alignItems: "center", gap: 6, color: "#8C9AB0" }}>
       <button
         disabled={disabled}
         onClick={(e) => {
           e.stopPropagation();
           onDec();
         }}
-        style={{ background: "transparent", border: "none", color: disabled ? "#3a5c46" : "#8fab9a", fontSize: 13, padding: "0 3px" }}
+        style={{ background: "transparent", border: "none", color: disabled ? "#33415A" : "#8C9AB0", fontSize: 13, padding: "0 3px" }}
       >
         −
       </button>
@@ -3868,7 +3790,7 @@ function StatBump({ label, value, onDec, onInc, color = "#cfe0d4", disabled = fa
           e.stopPropagation();
           onInc();
         }}
-        style={{ background: "transparent", border: "none", color: disabled ? "#3a5c46" : "#8fab9a", fontSize: 13, padding: "0 3px" }}
+        style={{ background: "transparent", border: "none", color: disabled ? "#33415A" : "#8C9AB0", fontSize: 13, padding: "0 3px" }}
       >
         +
       </button>
