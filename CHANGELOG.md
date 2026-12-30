@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.24 — 2026-12-30
+- Home del sito: vetrina 3D allineata al nuovo layout della partita in diretta.
+
+## 4.23 — 2026-12-30
+- App: nuovo layout della partita in diretta (tabellone, cronometro grande, campo basket scuro) e pulsanti color ambra.
+
+## 4.22 — 2026-12-30
+- Home del sito: telefoni 3D animati con analisi in diretta e report.
+
 ## 4.21 — 2026-12-30
 - Sito web: toccando il logo Coach Stats si torna alla home del sito, anche dopo l'accesso.
 

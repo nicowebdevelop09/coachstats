@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { LEGAL } from "./legalConfig";
 import { openCookieNotice } from "./Legal";
 import { BrandLogo } from "./Intro";
+import { Phone3D } from "./Showcase.jsx";
 import { APK_URL } from "./brand";
 
 const C = {
@@ -195,24 +196,18 @@ export default function Landing({ onLogin, onSignup, loginLabel = "Accedi", vers
             <div style={{ color: C.muted, fontSize: 13, marginTop: 16 }}>Gratis per iniziare · Ultima versione {version} · Dai {LEGAL.minAge} anni</div>
           </div>
           <div className="lp-hero-phone">
-            <Phone name="partita" label="">
-              <MockMatch />
-            </Phone>
+            <Phone3D kind="live" />
           </div>
         </div>
       </section>
 
       <section style={{ ...sec, borderTop: `1px solid ${C.line}` }}>
         <h2 style={h2}>L'app in azione</h2>
-        <div className="lp-phones">
-          {[["squadre", "Le tue squadre"], ["calcio", "Partita di calcio"], ["basket", "Partita di basket"]].map(([n, l]) => (
-            <figure key={n} style={{ margin: 0, textAlign: "center" }}>
-              <img src={`/shot-${n}.jpg?v=${version}`} alt={l} loading="lazy" width="390" height="780" style={{ width: "100%", maxWidth: 280, height: "auto", borderRadius: 24, border: "3px solid #284636" }} />
-              <figcaption style={{ marginTop: 10, color: C.muted, fontSize: 13 }}>{l}</figcaption>
-            </figure>
-          ))}
+        <div className="sc-row">
+          <Phone3D kind="basketball" />
+          <Phone3D kind="soccer" delay={160} />
         </div>
-        <p style={{ color: C.muted, fontSize: 12, marginTop: 20 }}>Squadre, giocatori e risultati dimostrativi, senza legami con club reali.</p>
+        <p style={{ color: C.muted, fontSize: 13, textAlign: "center", marginTop: 28 }}>Schermate illustrative con dati dimostrativi.</p>
       </section>
 
       <section id="funzioni" style={{ ...sec, borderTop: `1px solid ${C.line}` }}>

@@ -18,7 +18,6 @@ import { buildWorkbook } from "./report";
 import { saveFile } from "./saveFile";
 import ReportView from "./ReportView.jsx";
 import StatsView from "./StatsView.jsx";
-import courtBasketballImg from "./assets/court-basketball.png";
 import { Capacitor } from "@capacitor/core";
 import { FirebaseAuthentication } from "@capacitor-firebase/authentication";
 import Landing from "./Landing.jsx";
@@ -788,8 +787,8 @@ function AdminScreen({ onBack }) {
         CODICI <span style={{ color: "#e8a33d" }}>PREPAGATI</span>
       </div>
       {err && <div style={{ color: "#e8867a", background: "#2e1712", border: "1px solid #5c2e26", borderRadius: 8, padding: "8px 12px", fontSize: 13, marginBottom: 14 }}>{err}</div>}
-              <div style={{ background: "#1A2233", border: "1px solid #3fae68", borderRadius: 12, padding: "16px 18px", marginBottom: 20 }}>
-          <div style={{ color: "#3fae68", fontWeight: 700, fontSize: 14, marginBottom: 10 }}>Genera codici prepagati</div>
+              <div style={{ background: "#1A2233", border: "1px solid #e8a33d", borderRadius: 12, padding: "16px 18px", marginBottom: 20 }}>
+          <div style={{ color: "#e8a33d", fontWeight: 700, fontSize: 14, marginBottom: 10 }}>Genera codici prepagati</div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
             <select
               value={adminPlan}
@@ -1036,7 +1035,7 @@ function PlansScreen({ billing, onBack }) {
           <button
             disabled={redeemBusy || !redeemInput.trim()}
             onClick={redeem}
-            style={{ padding: "10px 18px", borderRadius: 8, border: "none", background: "#3fae68", color: "#0D1320", fontWeight: 700, fontSize: 13 }}
+            style={{ padding: "10px 18px", borderRadius: 8, border: "none", background: "#e8a33d", color: "#0D1320", fontWeight: 700, fontSize: 13 }}
           >
             {redeemBusy ? "Verifica…" : "Attiva"}
           </button>
@@ -1549,15 +1548,15 @@ export function TeamsScreen({ onOpenSite, data, persist, greetName, onOpenAccoun
 
       {/* partite in corso */}
       {ongoing.map((t) => (
-        <div key={t.id} style={{ background: "#1A2233", border: "1px solid #3fae68", borderRadius: 12, padding: "14px 16px", marginBottom: 12, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+        <div key={t.id} style={{ background: "#1A2233", border: "1px solid #e8a33d", borderRadius: 12, padding: "14px 16px", marginBottom: 12, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
           <div>
-            <div style={{ color: "#3fae68", fontSize: 11.5, fontWeight: 700, letterSpacing: 0.6 }}>PARTITA IN CORSO</div>
+            <div style={{ color: "#e8a33d", fontSize: 11.5, fontWeight: 700, letterSpacing: 0.6 }}>PARTITA IN CORSO</div>
             <div style={{ color: "#EAF0F8", fontWeight: 700, fontSize: 16 }}>
               {t.name}
               {data.matches[t.id]?.opponent ? ` vs ${data.matches[t.id].opponent}` : ""}
             </div>
           </div>
-          <button onClick={() => onResumeMatch(t.id)} style={btn("#3fae68", "#0D1320")}>
+          <button onClick={() => onResumeMatch(t.id)} style={btn("#e8a33d", "#0D1320")}>
             Riprendi
           </button>
         </div>
@@ -1623,7 +1622,7 @@ export function TeamsScreen({ onOpenSite, data, persist, greetName, onOpenAccoun
                 </dl>
               )}
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 14 }}>
-                <button onClick={() => (live ? onResumeMatch(t.id) : onStartMatch(t.id))} disabled={roster === 0} style={{ ...btn(roster === 0 ? "#243044" : "#3fae68", "#0D1320"), flex: "1 1 140px" }}>
+                <button onClick={() => (live ? onResumeMatch(t.id) : onStartMatch(t.id))} disabled={roster === 0} style={{ ...btn(roster === 0 ? "#243044" : "#e8a33d", "#0D1320"), flex: "1 1 140px" }}>
                   {live ? "Riprendi" : "Inizia partita"}
                 </button>
                 <button onClick={() => onOpenTeam(t.id)} style={btn("#e8a33d", "#111827")}>Rosa</button>
@@ -2110,7 +2109,7 @@ function RosterScreen({ data, persist, team, onBack, onStartMatch }) {
           padding: "14px 0",
           borderRadius: 10,
           border: "none",
-          background: roster.length ? "#3fae68" : "#243044",
+          background: roster.length ? "#e8a33d" : "#243044",
           color: "#0D1320",
           fontWeight: 700,
           fontSize: 15,
@@ -2257,7 +2256,7 @@ function MatchSetupScreen({ data, team, onBack, onConfirm }) {
           padding: "14px 0",
           borderRadius: 10,
           border: "none",
-          background: roster.length ? "#3fae68" : "#243044",
+          background: roster.length ? "#e8a33d" : "#243044",
           color: "#0D1320",
           fontWeight: 700,
           fontSize: 15,
@@ -2617,10 +2616,10 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
           gap: 10,
         }}
       >
-        <div style={{ fontFamily: "'Space Mono', monospace", fontSize: 20, color: "#EAF0F8", fontWeight: 700 }}>
-          {team.name.split(" ")[0]} <span style={{ color: "#3fae68" }}>{ourScore}</span>
-          {"  –  "}
-          <span style={{ color: "#c1443b" }}>{match.opponentGoals || 0}</span> {match.opponent || "Avversario"}
+        <div className="live-score">
+          <span>{team.name}</span>
+          <b><em>{ourScore}</em> – {match.opponentGoals || 0}</b>
+          <span>{match.opponent || "Avversario"}</span>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <span style={{ color: "#8C9AB0", fontSize: 11.5 }}>{oppCfg.label}:</span>
@@ -2664,7 +2663,7 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
           <button
             disabled={exportBusy}
             onClick={handleDownloadReport}
-            style={{ padding: "8px 14px", borderRadius: 8, border: "1px solid #3fae68", background: "#111827", color: "#3fae68", fontSize: 12.5, fontWeight: 700 }}
+            style={{ padding: "8px 14px", borderRadius: 8, border: "1px solid #e8a33d", background: "#111827", color: "#e8a33d", fontSize: 12.5, fontWeight: 700 }}
           >
             {exportBusy ? "Verifica piano…" : "⬇ Scarica report partita (Excel)"}
           </button>
@@ -2736,7 +2735,7 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
           }}
         >
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
-            <div
+            <div className="live-clock"
               style={{
                 fontFamily: "'Space Mono', monospace",
                 fontSize: 44,
@@ -2774,7 +2773,7 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
             {currentStatus === "pending" && (
               <button
                 onClick={startPeriod}
-                style={{ padding: "12px 24px", borderRadius: 9, border: "none", background: "#3fae68", color: "#0D1320", fontWeight: 700, fontSize: 14 }}
+                style={{ padding: "12px 24px", borderRadius: 9, border: "none", background: "#e8a33d", color: "#0D1320", fontWeight: 700, fontSize: 14 }}
               >
                 ▶ Inizia {currentPeriod.label}
               </button>
@@ -2787,7 +2786,7 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
                     padding: "12px 22px",
                     borderRadius: 9,
                     border: "none",
-                    background: match.running ? "#e8a33d" : "#3fae68",
+                    background: match.running ? "#e8a33d" : "#e8a33d",
                     color: "#0D1320",
                     fontWeight: 700,
                     fontSize: 14,
@@ -3032,7 +3031,7 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
                           setTapMenu(null);
                           setTapPlayerId(null);
                         }}
-                        style={{ marginTop: 12, width: "100%", padding: "8px 0", borderRadius: 8, border: "1px solid #3fae68", background: "#111827", color: "#3fae68", fontSize: 12.5, fontWeight: 700 }}
+                        style={{ marginTop: 12, width: "100%", padding: "8px 0", borderRadius: 8, border: "1px solid #e8a33d", background: "#111827", color: "#e8a33d", fontSize: 12.5, fontWeight: 700 }}
                       >
                         Nessun assist / Conferma gol
                       </button>
@@ -3052,9 +3051,9 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
                   marginTop: 10,
                   padding: "11px 0",
                   borderRadius: 8,
-                  border: "1px solid #3fae68",
+                  border: "1px solid #e8a33d",
                   background: !match.matchEnded ? "#111827" : "transparent",
-                  color: !match.matchEnded ? "#3fae68" : "#33415A",
+                  color: !match.matchEnded ? "#e8a33d" : "#33415A",
                   fontWeight: 700,
                   fontSize: 13,
                 }}
@@ -3135,7 +3134,7 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
             );
             return (
               <>
-                <div style={{ color: "#3fae68", fontWeight: 700, fontSize: 12.5, letterSpacing: 0.5, marginBottom: 6 }}>
+                <div style={{ color: "#e8a33d", fontWeight: 700, fontSize: 12.5, letterSpacing: 0.5, marginBottom: 6 }}>
                   IN CAMPO ({onPitchPlayers.length})
                 </div>
                 <div style={{ display: "grid", gap: 8, marginBottom: 18 }}>
@@ -3320,7 +3319,7 @@ function MatchHistoryScreen({ data, team, onBack, billing, onOpenPlans }) {
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
               <div>
                 <div style={{ color: "#EAF0F8", fontWeight: 700, fontSize: 15 }}>
-                  {team.name} <span style={{ color: "#3fae68" }}>{entry.ourScore}</span>
+                  {team.name} <span style={{ color: "#e8a33d" }}>{entry.ourScore}</span>
                   {"  –  "}
                   <span style={{ color: "#c1443b" }}>{entry.opponentGoals}</span> {entry.opponent || "Avversario"}
                 </div>
@@ -3338,7 +3337,7 @@ function MatchHistoryScreen({ data, team, onBack, billing, onOpenPlans }) {
                 <button
                   disabled={exportBusyId === entry.id}
                   onClick={() => download(entry)}
-                  style={{ padding: "7px 12px", borderRadius: 7, border: "1px solid #3fae68", background: "#0D1320", color: "#3fae68", fontWeight: 700, fontSize: 12.5 }}
+                  style={{ padding: "7px 12px", borderRadius: 7, border: "1px solid #e8a33d", background: "#0D1320", color: "#e8a33d", fontWeight: 700, fontSize: 12.5 }}
                 >
                   {exportBusyId === entry.id ? "Verifica…" : "⬇ Excel"}
                 </button>
@@ -3406,9 +3405,9 @@ function EventLog({ events, canUndo, canRedo, onUndo, onRedo }) {  const lastEve
           style={{
             padding: "10px 14px",
             borderRadius: 8,
-            border: canRedo ? "1px solid #3fae68" : "1px solid #243044",
+            border: canRedo ? "1px solid #e8a33d" : "1px solid #243044",
             background: "transparent",
-            color: canRedo ? "#3fae68" : "#33415A",
+            color: canRedo ? "#e8a33d" : "#33415A",
             fontSize: 16,
             fontWeight: 700,
           }}
@@ -3468,7 +3467,7 @@ function PenaltyShootout({ match, addPenalty, endMatch, teamName, opponent }) {
         RIGORI
       </div>
       <div style={{ color: "#8C9AB0", fontSize: 13, marginBottom: 14 }}>
-        {teamName} <span style={{ color: "#3fae68", fontWeight: 700 }}>{ourScore}</span> —{" "}
+        {teamName} <span style={{ color: "#e8a33d", fontWeight: 700 }}>{ourScore}</span> —{" "}
         <span style={{ color: "#c1443b", fontWeight: 700 }}>{oppScore}</span> {opponent || "Avversario"}
       </div>
 
@@ -3562,9 +3561,7 @@ export function ShotSurface({ sport, sportCfg, onTap, shotEvents }) {
         position: "relative",
         width: "100%",
         aspectRatio: isBasketball ? `${COURT_BASKETBALL_RATIO} / 1` : "2 / 3",
-        background: isBasketball
-          ? `url(${courtBasketballImg})`
-          : "#0E1524",
+        background: "radial-gradient(circle at 50% 0, #1c2740, #0E1524 75%)",
         backgroundSize: "100% 100%",
         backgroundPosition: "center",
         backgroundRepeat: "no-repeat",
@@ -3577,6 +3574,13 @@ export function ShotSurface({ sport, sportCfg, onTap, shotEvents }) {
       }}
     >
       {sport === "soccer" && <SoccerFieldLines />}
+      {isBasketball && (
+        <svg viewBox="0 0 963 709" preserveAspectRatio="none" fill="none" stroke="#C9D4E5" strokeWidth="3" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}>
+          <path d="M4 4H959V705H4Z M68 4V202C90 420 270 527 482 527C694 527 875 420 897 202V4 M325 4V375H636V4 M422 77H541 M401 85V105A80 80 0 0 0 562 105V85" />
+          <circle cx="481" cy="375" r="112" />
+          <circle cx="481" cy="126" r="34" stroke="#E8A33D" strokeWidth="6" />
+        </svg>
+      )}
       {sport === "soccer" && <SoccerShotLines shotEvents={shotEvents} />}
       {isBasketball && shotEvents.map((ev) => {
         const t = typeById[ev.type];
