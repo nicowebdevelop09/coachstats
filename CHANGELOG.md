@@ -1,5 +1,8 @@
 # Changelog
 
+## 4.20 — 2026-12-30
+- APK: all'avvio ora parte la stessa intro animata del sito web.
+
 ## 4.19 — 2026-12-30
 - Build APK più resistente: copia di Maven Central, cache Gradle e 3 tentativi, contro l'errore 429.
 

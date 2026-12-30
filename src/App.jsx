@@ -280,7 +280,7 @@ function greetName(profile, user) {
 }
 
 /* ================= APP ================= */
-/* Avvio: nell'APK parte l'animazione di avvio (3 s) sopra l'app che intanto carica;
+/* Avvio: nell'APK parte la stessa intro del sito sopra l'app che intanto carica;
    chiude solo quando l'accesso è stato verificato, così si passa pulito alla schermata giusta. */
 export default function App() {
   const [splashDone, setSplashDone] = useState(!IS_NATIVE);
@@ -288,7 +288,7 @@ export default function App() {
   return (
     <>
       <AppInner onAuthReady={() => setAuthReady(true)} />
-      {!splashDone && <IntroOverlay variant="splash" ready={authReady} onDone={() => setSplashDone(true)} />}
+      {!splashDone && <IntroOverlay variant="intro" ready={authReady} onDone={() => setSplashDone(true)} />}
     </>
   );
 }
