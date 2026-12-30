@@ -303,6 +303,7 @@ function AppInner({ onAuthReady }) {
   const [authInfo, setAuthInfo] = useState("");
   const [billing, setBilling] = useState(DEFAULT_BILLING);
   const [route, setRoute] = useState(() => readRoute());
+  const [showSite, setShowSite] = useState(false); // home del sito aperta da utente già collegato
   const [accountScreenBack, setAccountScreenBack] = useState("teams");
   const [introSeen, setIntroSeen] = useState(() => {
     try {
@@ -543,11 +544,16 @@ function AppInner({ onAuthReady }) {
     );
   }
   if (user === undefined) return <FullscreenMsg text="Caricamento…" />;
-  if (!user && !IS_NATIVE && route !== "accedi" && route !== "registrati") {
+  const enter = (hash) => {
+    setShowSite(false);
+    if (user) goHome();
+    else location.hash = hash;
+  };
+  if (!IS_NATIVE && (showSite || (!user && route !== "accedi" && route !== "registrati"))) {
     return (
       <>
-        <Landing onLogin={() => (location.hash = "#/accedi")} onSignup={() => (location.hash = "#/registrati")} version={pkg.version} />
-        {!introSeen && <IntroOverlay variant="intro" onDone={endIntro} />}
+        <Landing onLogin={() => enter("#/accedi")} onSignup={() => enter("#/registrati")} loginLabel={user ? "Le mie squadre" : "Accedi"} version={pkg.version} />
+        {!user && !introSeen && <IntroOverlay variant="intro" onDone={endIntro} />}
         <CookieBanner />
       </>
     );
@@ -681,6 +687,7 @@ function AppInner({ onAuthReady }) {
           persist={persist}
           greetName={greetName(data.profile, user)}
           onOpenAccount={() => setScreen("account")}
+          onOpenSite={IS_NATIVE ? undefined : () => { setShowSite(true); window.scrollTo(0, 0); }}
           onOpenTeam={(id) => {
             setActiveTeamId(id);
             setScreen("roster");
@@ -1238,7 +1245,7 @@ export function LoginScreen({ initialMode = "signin", onBack, onSignIn, onSignUp
             ← Torna al sito
           </button>
         )}
-        <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 4 }}>
+        <div onClick={onBack} style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 4, cursor: onBack ? "pointer" : "default" }}>
           <img src="/favicon.png" alt="" width="40" height="40" style={{ borderRadius: 9 }} />
           <div style={{ fontFamily: "'Anton', sans-serif", fontSize: 38, letterSpacing: 1, color: "#EAF0F8", lineHeight: 1 }}>
             COACH<span style={{ color: "#e8a33d" }}>STATS</span>
@@ -1456,7 +1463,7 @@ function StatCard({ label, value, hint }) {
   );
 }
 
-export function TeamsScreen({ data, persist, greetName, onOpenAccount, onOpenTeam, onStartMatch, onResumeMatch, onOpenHistory, billing, onOpenPlans }) {
+export function TeamsScreen({ onOpenSite, data, persist, greetName, onOpenAccount, onOpenTeam, onStartMatch, onResumeMatch, onOpenHistory, billing, onOpenPlans }) {
   const [showNew, setShowNew] = useState(false);
   const [name, setName] = useState("");
   const [league, setLeague] = useState("");
@@ -1511,7 +1518,9 @@ export function TeamsScreen({ data, persist, greetName, onOpenAccount, onOpenTea
       {/* barra superiore */}
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 26 }}>
         <div style={{ marginRight: "auto" }}>
-          <BrandLogo size={30} />
+          <button onClick={onOpenSite} aria-label="Home del sito" style={{ background: "none", border: 0, padding: 0, cursor: onOpenSite ? "pointer" : "default" }}>
+            <BrandLogo size={30} />
+          </button>
         </div>
         <button onClick={onOpenPlans} style={billing.plan === "base" ? btn("#e8a33d", "#111827") : btn("transparent", "#C9D4E5", "1px solid #33415A")}>
           {billing.plan === "base" ? "Passa a Pro" : `Piano ${PLAN_LABELS[billing.plan]}`}

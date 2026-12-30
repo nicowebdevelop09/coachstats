@@ -121,7 +121,7 @@ function MockMatch() {
 }
 
 /* ---------- pagina ---------- */
-export default function Landing({ onLogin, onSignup, version }) {
+export default function Landing({ onLogin, onSignup, loginLabel = "Accedi", version }) {
   const wrap = { maxWidth: 1040, margin: "0 auto", padding: "0 24px" };
   const sec = { ...wrap, padding: "96px 24px" };
   const h2 = { fontFamily: anton, fontWeight: 400, fontSize: "clamp(28px, 4.5vw, 38px)", color: C.white, margin: "0 0 40px", lineHeight: 1.1 };
@@ -167,7 +167,7 @@ export default function Landing({ onLogin, onSignup, version }) {
             <a href="#faq">Domande</a>
           </nav>
           <button onClick={onLogin} style={text}>
-            Accedi
+            {loginLabel}
           </button>
           <a href={APK_URL} style={{ ...primary, padding: "9px 16px", fontSize: 14, textDecoration: "none", whiteSpace: "nowrap" }}>
             Scarica app

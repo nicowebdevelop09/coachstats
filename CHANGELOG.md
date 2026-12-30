@@ -1,5 +1,8 @@
 # Changelog
 
+## 4.21 — 2026-12-30
+- Sito web: toccando il logo Coach Stats si torna alla home del sito, anche dopo l'accesso.
+
 ## 4.20 — 2026-12-30
 - APK: all'avvio ora parte la stessa intro animata del sito web.
 
