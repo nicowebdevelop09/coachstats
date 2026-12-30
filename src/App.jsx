@@ -25,7 +25,7 @@ import { IntroOverlay, BrandLogo } from "./Intro.jsx";
 import { LegalPage, CookieBanner, LegalFooter, LEGAL_ROUTES } from "./Legal.jsx";
 import { LEGAL } from "./legalConfig";
 import { apiBases, postJson } from "./api";
-import { APK_URL } from "./brand";
+import { useApk } from "./brand";
 import pkg from "../package.json";
 
 const IS_NATIVE = Capacitor.isNativePlatform(); // true solo dentro l'APK: lì non esiste la home del sito
@@ -1710,6 +1710,7 @@ export function TeamsScreen({ onOpenSite, data, persist, greetName, onOpenAccoun
 const SPORT_LABELS = { soccer: "Calcio", basketball: "Basket", both: "Calcio e basket" };
 
 function fmtDate(ms) {
+  const apk = useApk();
   return new Date(ms).toLocaleDateString("it-IT", { day: "numeric", month: "long", year: "numeric" });
 }
 
@@ -1842,8 +1843,8 @@ export function AccountScreen({ user, data, persist, billing, isAdmin, onBack, o
       <div style={card}>
         <div style={h}>App Android</div>
         <div style={{ color: "#8C9AB0", fontSize: 13.5, marginBottom: 12 }}>Scarica il file e aprilo sul telefono: si installa sopra l'app esistente.</div>
-        <a href={APK_URL} style={{ ...ghost, display: "inline-block", textDecoration: "none" }}>
-          Scarica ultima versione
+        <a href={apk.url} style={{ ...ghost, display: "inline-block", textDecoration: "none" }}>
+          Scarica {apk.name}
         </a>
       </div>
 

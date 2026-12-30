@@ -339,7 +339,7 @@ export function LegalFooter({ version }) {
       <a href="#/cookie" style={a}>Cookie</a>
       <a href="#/termini" style={a}>Termini</a>
       <a href="#/cookie" style={a} onClick={(e) => { e.preventDefault(); openCookieNotice(); }}>Gestisci cookie</a>
-      {version && <span style={{ ...a, color: "#6B7890" }}>v{version}</span>}
+      {version && <div style={{ ...a, color: "#6B7890", flexBasis: "100%", textAlign: "center" }}>Coach Stats v{version}</div>}
     </footer>
   );
 }

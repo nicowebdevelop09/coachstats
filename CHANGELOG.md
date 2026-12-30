@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.25 — 2026-12-30
+- Versione in fondo al sito e in basso al centro nell'app.
+- L'APK scaricato si chiama CoachStats-<versione>.apk e il pulsante mostra la versione.
+
 ## 4.24 — 2026-12-30
 - Home del sito: vetrina 3D allineata al nuovo layout della partita in diretta.
 

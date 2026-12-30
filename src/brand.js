@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 // Scelta del logo mostrato a fine animazione, nell'header del sito e nell'anteprima del link.
 // Cambia SOLO `logo` qui sotto: intro, avvio APK e header si aggiornano insieme.
 //
@@ -11,6 +12,22 @@
 export const APK_URL = "https://github.com/nicowebdevelop09/coachstats/releases/latest/download/CoachStats.apk";
 
 export const BRAND = { logo: "timer" };
+
+// Cerca nella release il file CoachStats-<versione>.apk; se non riesce, usa il link fisso.
+export function useApk() {
+  const [apk, setApk] = useState({ url: APK_URL, name: "CoachStats APK" });
+  useEffect(() => {
+    fetch("https://api.github.com/repos/nicowebdevelop09/coachstats/releases/latest")
+      .then((r) => r.json())
+      .then((d) => {
+        const files = (d.assets || []).filter((a) => /^CoachStats-\d+\.\d+\.apk$/.test(a.name));
+        const last = files.sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0];
+        if (last) setApk({ url: last.browser_download_url, name: `CoachStats APK ${last.name.slice(11, -4)}` });
+      })
+      .catch(() => {});
+  }, []);
+  return apk;
+}
 
 export const LOGO_OPTIONS = [
   { id: "timer", label: "Cronometro con barre", note: "Consigliato: tempo di gara + statistica, vettoriale, leggibile piccolo." },

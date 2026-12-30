@@ -3,7 +3,7 @@ import { LEGAL } from "./legalConfig";
 import { openCookieNotice } from "./Legal";
 import { BrandLogo } from "./Intro";
 import { Phone3D } from "./Showcase.jsx";
-import { APK_URL } from "./brand";
+import { useApk } from "./brand";
 
 const C = {
   bg: "#090D16",
@@ -123,6 +123,7 @@ function MockMatch() {
 
 /* ---------- pagina ---------- */
 export default function Landing({ onLogin, onSignup, loginLabel = "Accedi", version }) {
+  const apk = useApk();
   const wrap = { maxWidth: 1040, margin: "0 auto", padding: "0 24px" };
   const sec = { ...wrap, padding: "96px 24px" };
   const h2 = { fontFamily: anton, fontWeight: 400, fontSize: "clamp(28px, 4.5vw, 38px)", color: C.white, margin: "0 0 40px", lineHeight: 1.1 };
@@ -170,8 +171,8 @@ export default function Landing({ onLogin, onSignup, loginLabel = "Accedi", vers
           <button onClick={onLogin} style={text}>
             {loginLabel}
           </button>
-          <a href={APK_URL} style={{ ...primary, padding: "9px 16px", fontSize: 14, textDecoration: "none", whiteSpace: "nowrap" }}>
-            Scarica app
+          <a href={apk.url} style={{ ...primary, padding: "9px 16px", fontSize: 14, textDecoration: "none", whiteSpace: "nowrap" }}>
+            Scarica APK
           </a>
         </div>
       </header>
@@ -186,8 +187,8 @@ export default function Landing({ onLogin, onSignup, loginLabel = "Accedi", vers
               Coach Stats raccoglie i dati di gara di calcio e basket: tiri, cambi, minuti e cartellini. A fine partita il report di ogni giocatore è già pronto.
             </p>
             <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-              <a href={APK_URL} style={{ ...primary, fontSize: 17, padding: "17px 30px", textDecoration: "none", textAlign: "center" }}>
-                Scarica l'app Android
+              <a href={apk.url} style={{ ...primary, fontSize: 17, padding: "17px 30px", textDecoration: "none", textAlign: "center" }}>
+                Scarica {apk.name}
               </a>
               <button onClick={onSignup} style={{ ...primary, background: "transparent", color: C.white, border: `1px solid ${C.line}` }}>
                 Usa dal browser
@@ -266,7 +267,7 @@ export default function Landing({ onLogin, onSignup, loginLabel = "Accedi", vers
           <a href="#/termini">Termini</a>
           <a href="#/cookie" onClick={(e) => { e.preventDefault(); openCookieNotice(); }}>Gestisci cookie</a>
           <a href={`mailto:${LEGAL.email}`}>Contatti</a>
-          <span style={{ color: C.muted, fontSize: 12.5 }}>v{version}</span>
+          <div style={{ flexBasis: "100%", textAlign: "center", color: C.muted, fontSize: 12.5 }}>Coach Stats v{version}</div>
         </div>
       </footer>
     </div>

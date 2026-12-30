@@ -105,7 +105,9 @@ jobs:
             sleep $((i * 60))
           done
       - name: Rinomina APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk CoachStats.apk
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk CoachStats.apk
+          cp CoachStats.apk "CoachStats-$APP_VERSION.apk"
       - name: Controlla la firma (deve essere sempre la stessa, altrimenti Android rifiuta l'aggiornamento)
         run: |
           APKSIGNER=$(ls $ANDROID_HOME/build-tools/*/apksigner | sort -V | tail -1)
@@ -116,12 +118,14 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: CoachStats-apk
-          path: CoachStats.apk
+          path: CoachStats-${{ env.APP_VERSION }}.apk
       - name: Pubblica la release latest (link pubblico di download)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
           name: Coach Stats ${{ env.APP_VERSION }}
           body: "Ultima versione: ${{ env.APP_VERSION }}. Scarica CoachStats.apk sul telefono Android e installalo."
-          files: CoachStats.apk
+          files: |
+            CoachStats.apk
+            CoachStats-${{ env.APP_VERSION }}.apk
           make_latest: true
