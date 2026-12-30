@@ -172,7 +172,7 @@ export default function Landing({ onLogin, onSignup, loginLabel = "Accedi", vers
             {loginLabel}
           </button>
           <a href={apk.url} style={{ ...primary, padding: "9px 16px", fontSize: 14, textDecoration: "none", whiteSpace: "nowrap" }}>
-            Scarica APK
+            Scarica app
           </a>
         </div>
       </header>
@@ -267,6 +267,7 @@ export default function Landing({ onLogin, onSignup, loginLabel = "Accedi", vers
           <a href="#/termini">Termini</a>
           <a href="#/cookie" onClick={(e) => { e.preventDefault(); openCookieNotice(); }}>Gestisci cookie</a>
           <a href={`mailto:${LEGAL.email}`}>Contatti</a>
+          <a href="https://github.com/nicowebdevelop09" target="_blank" rel="noreferrer">GitHub</a>
           <div style={{ flexBasis: "100%", textAlign: "center", color: C.muted, fontSize: 12.5 }}>Coach Stats v{version}</div>
         </div>
       </footer>

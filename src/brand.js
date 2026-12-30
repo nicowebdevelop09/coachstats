@@ -15,14 +15,14 @@ export const BRAND = { logo: "timer" };
 
 // Cerca nella release il file CoachStats-<versione>.apk; se non riesce, usa il link fisso.
 export function useApk() {
-  const [apk, setApk] = useState({ url: APK_URL, name: "CoachStats APK" });
+  const [apk, setApk] = useState({ url: APK_URL, name: "app" });
   useEffect(() => {
     fetch("https://api.github.com/repos/nicowebdevelop09/coachstats/releases/latest")
       .then((r) => r.json())
       .then((d) => {
         const files = (d.assets || []).filter((a) => /^CoachStats-\d+\.\d+\.apk$/.test(a.name));
         const last = files.sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0];
-        if (last) setApk({ url: last.browser_download_url, name: `CoachStats APK ${last.name.slice(11, -4)}` });
+        if (last) setApk({ url: last.browser_download_url, name: `app CoachStats ${last.name.slice(11, -4)}` });
       })
       .catch(() => {});
   }, []);

@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.26 — 2026-12-30
+- Pulsanti di download: "Scarica app".
+- Link a GitHub tra i contatti del sito.
+
 ## 4.25 — 2026-12-30
 - Versione in fondo al sito e in basso al centro nell'app.
 - L'APK scaricato si chiama CoachStats-<versione>.apk e il pulsante mostra la versione.
