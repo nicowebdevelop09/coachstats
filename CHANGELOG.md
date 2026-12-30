@@ -1,5 +1,8 @@
 # Changelog
 
+## 4.27 — 2026-12-30
+- Sito: versione sotto il logo nel piè di pagina; il link GitHub apre il repository di Coach Stats.
+
 ## 4.26 — 2026-12-30
 - Pulsanti di download: "Scarica app".
 - Link a GitHub tra i contatti del sito.

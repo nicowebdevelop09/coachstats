@@ -260,15 +260,17 @@ export default function Landing({ onLogin, onSignup, loginLabel = "Accedi", vers
 
       <footer className="lp-foot" style={{ borderTop: `1px solid ${C.line}`, paddingBottom: "env(safe-area-inset-bottom)" }}>
         <div style={{ ...wrap, padding: "36px 24px", display: "flex", gap: "12px 28px", flexWrap: "wrap", alignItems: "center" }}>
-          <BrandLogo size={24} showName />
+          <div>
+            <BrandLogo size={24} showName />
+            <div style={{ color: C.muted, fontSize: 12.5, marginTop: 6 }}>v{version}</div>
+          </div>
           <span style={{ flex: 1 }} />
           <a href="#/privacy">Privacy</a>
           <a href="#/cookie">Cookie</a>
           <a href="#/termini">Termini</a>
           <a href="#/cookie" onClick={(e) => { e.preventDefault(); openCookieNotice(); }}>Gestisci cookie</a>
           <a href={`mailto:${LEGAL.email}`}>Contatti</a>
-          <a href="https://github.com/nicowebdevelop09" target="_blank" rel="noreferrer">GitHub</a>
-          <div style={{ flexBasis: "100%", textAlign: "center", color: C.muted, fontSize: 12.5 }}>Coach Stats v{version}</div>
+          <a href="https://github.com/nicowebdevelop09/coachstats" target="_blank" rel="noreferrer">GitHub</a>
         </div>
       </footer>
     </div>
