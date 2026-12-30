@@ -77,9 +77,33 @@ jobs:
           grep -q "versionCode $CODE" android/app/build.gradle || { echo "versionCode non aggiornato: controlla android/app/build.gradle"; exit 1; }
           echo "APP_VERSION=$V" >> $GITHUB_ENV
       - run: npx cap sync android
-      - name: Compila APK
+      - name: Cache delle librerie Gradle (meno download da Maven)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('package.json') }}
+          restore-keys: gradle-${{ runner.os }}-
+      - name: Copia di Maven Central (evita l'errore 429 Too Many Requests)
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/mirror.gradle <<'GRADLE'
+          def mirror = "https://maven-central.storage-download.googleapis.com/maven2/"
+          allprojects {
+              buildscript.repositories { maven { url mirror } }
+              repositories { maven { url mirror } }
+          }
+          GRADLE
+      - name: Compila APK (fino a 3 tentativi)
         working-directory: android
-        run: ./gradlew assembleDebug
+        run: |
+          for i in 1 2 3; do
+            ./gradlew assembleDebug && break
+            [ $i = 3 ] && exit 1
+            echo "Tentativo $i fallito, riprovo tra $((i * 60)) secondi"
+            sleep $((i * 60))
+          done
       - name: Rinomina APK
         run: cp android/app/build/outputs/apk/debug/app-debug.apk CoachStats.apk
       - name: Controlla la firma (deve essere sempre la stessa, altrimenti Android rifiuta l'aggiornamento)

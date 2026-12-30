@@ -1,5 +1,8 @@
 # Changelog
 
+## 4.19 — 2026-12-30
+- Build APK più resistente: copia di Maven Central, cache Gradle e 3 tentativi, contro l'errore 429.
+
 ## 4.18 — 2026-12-29
 - Premium: statistiche di squadra e di ogni giocatore per stagione e mese, con grafici di evoluzione, mappa dei tiri, PDF ed Excel (nella schermata Storico).
 
