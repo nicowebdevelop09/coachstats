@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.28 — 2026-12-30
+- Basket: tiri indicati con cerchi (verde pieno segnato, rosso vuoto sbagliato, più grande da 3).
+- Tiro libero: si può registrare anche sbagliato; report ed Excel mostrano segnati/tentati.
+- Home del sito: le schermate non escono più dai telefoni 3D.
+
 ## 4.27 — 2026-12-30
 - Sito: versione sotto il logo nel piè di pagina; il link GitHub apre il repository di Coach Stats.
 

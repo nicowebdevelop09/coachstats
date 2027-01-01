@@ -97,11 +97,12 @@ const SPORTS = {
       { id: "OT", label: "Supplementare" },
     ],
     shotTypes: [
-      { id: "M2", label: "2pt segnato", symbol: "▲", color: "#3fae68", made: true, eventLabel: "Canestro da 2" },
-      { id: "X2", label: "2pt sbagliato", symbol: "▲", color: "#c1443b", made: false, eventLabel: "Errore da 2" },
-      { id: "M3", label: "3pt segnato", symbol: "★", color: "#3fae68", made: true, eventLabel: "Canestro da 3" },
-      { id: "X3", label: "3pt sbagliato", symbol: "▲", color: "#c1443b", made: false, eventLabel: "Errore da 3" },
-      { id: "FT", label: "Tiro libero", symbol: "▲", color: "#3fae68", made: true, eventLabel: "Tiro Libero" },
+      { id: "M2", label: "2pt segnato", symbol: "●", color: "#3fae68", made: true, eventLabel: "Canestro da 2" },
+      { id: "X2", label: "2pt sbagliato", symbol: "○", color: "#c1443b", made: false, eventLabel: "Errore da 2" },
+      { id: "M3", label: "3pt segnato", symbol: "●", color: "#3fae68", made: true, eventLabel: "Canestro da 3" },
+      { id: "X3", label: "3pt sbagliato", symbol: "○", color: "#c1443b", made: false, eventLabel: "Errore da 3" },
+      { id: "FT", label: "Libero segnato", symbol: "●", color: "#3fae68", made: true, eventLabel: "Tiro Libero" },
+      { id: "XFT", label: "Libero sbagliato", symbol: "○", color: "#c1443b", made: false, eventLabel: "Errore Tiro Libero" },
     ],
     accuracyLabel: "% Tiri a segno",
   },
@@ -2281,6 +2282,7 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
   const [tapPlayerId, setTapPlayerId] = useState(null);
   const [pendingGoal, setPendingGoal] = useState(null); // {playerId, pos} while choosing an optional assist
   const [ftMenu, setFtMenu] = useState(false); // selettore numero per il tiro libero (basket)
+  const [ftMade, setFtMade] = useState(true);
   const tickCount = useRef(0);
   const didMount = useRef(false);
 
@@ -2425,7 +2427,7 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
     const details = shotTypeId === "GOAL" && assistP ? `Assist di ${assistP.name}` : "";
     const ev = buildEvent(st?.eventLabel || shotTypeId, p.name, details);
     const nextPlayers = players.map((pl) => {
-      if (pl.id === playerId) return { ...pl, shots: { ...pl.shots, [shotTypeId]: pl.shots[shotTypeId] + 1 } };
+      if (pl.id === playerId) return { ...pl, shots: { ...pl.shots, [shotTypeId]: (pl.shots[shotTypeId] || 0) + 1 } };
       if (assistP && pl.id === assistId) return { ...pl, assists: (pl.assists || 0) + 1 };
       return pl;
     });
@@ -2955,7 +2957,7 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
                       <div style={{ color: "#8C9AB0", fontSize: 11.5, fontWeight: 600, marginBottom: 6 }}>2. RISULTATO TIRO</div>
                       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                         {sportCfg.shotTypes
-                          .filter((st) => st.id !== "FT")
+                          .filter((st) => !st.id.endsWith("FT"))
                           .map((st) => (
                             <button
                               key={st.id}
@@ -3079,13 +3081,21 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
                     onClick={(e) => e.stopPropagation()}
                     style={{ background: "#111827", border: "1px solid #243044", borderRadius: 12, padding: 14, width: "100%", maxWidth: 320 }}
                   >
+                    <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
+                      {[[true, "● Segnato", "#3fae68"], [false, "○ Sbagliato", "#c1443b"]].map(([v, label, col]) => (
+                        <button key={label} onClick={() => setFtMade(v)} aria-pressed={ftMade === v} style={{ flex: 1, padding: "10px 0", borderRadius: 8, fontWeight: 700, border: `2px solid ${col}`, background: ftMade === v ? col : "transparent", color: ftMade === v ? "#090D16" : col }}>
+                          {label}
+                        </button>
+                      ))}
+                    </div>
                     <div style={{ color: "#8C9AB0", fontSize: 11.5, fontWeight: 600, marginBottom: 6 }}>NUMERO TIRATORE (Tiro Libero)</div>
                     <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 14 }}>
                       {sortPlayers(players, team.sport).map((p) => (
                         <button
                           key={p.id}
                           onClick={() => {
-                            logShot(p.id, "FT", FT_SPOT);
+                            logShot(p.id, ftMade ? "FT" : "XFT", ftMade ? FT_SPOT : { x: 56, y: FT_SPOT.y }); // spostato per non coprire i segnati
+                            setFtMade(true);
                             setFtMenu(false);
                           }}
                           style={{
@@ -3603,7 +3613,11 @@ export function ShotSurface({ sport, sportCfg, onTap, shotEvents }) {
               lineHeight: 1,
             }}
           >
-            {t.symbol}
+            {["M2", "X2", "M3", "X3", "FT", "XFT"].includes(t.id) ? (
+              <span style={{ display: "block", boxSizing: "border-box", width: t.id.endsWith("3") ? 18 : 13, height: t.id.endsWith("3") ? 18 : 13, borderRadius: "50%", border: `3px solid ${t.color}`, background: t.made ? t.color : "transparent" }} />
+            ) : (
+              t.symbol
+            )}
           </div>
         );
       })}

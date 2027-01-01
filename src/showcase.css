@@ -3,8 +3,8 @@
 .sc-float{transform-style:preserve-3d;animation:sc-float 7s ease-in-out infinite;position:relative}
 .sc-float::after{content:"";position:absolute;left:8%;right:8%;bottom:-30px;height:30px;border-radius:50%;background:rgba(232,163,61,.35);filter:blur(22px)}
 .sc-phone{position:relative;aspect-ratio:9/19;border-radius:44px;padding:9px;background:linear-gradient(135deg,#8d939f,#1b1f27 22%,#05070a 60%,#6d7380);transform:rotateX(var(--rx)) rotateY(var(--ry));transform-style:preserve-3d;transition:transform .35s ease-out;box-shadow:1px 0 #777e8b,3px 1px #555b66,5px 2px #383d46,7px 3px #22262d,9px 4px #14171c,34px 50px 70px rgba(0,0,0,.65),inset 0 0 2px 1px rgba(255,255,255,.35)}
-.sc-screen{height:100%;border-radius:36px;overflow:hidden;background:#090D16;container-type:inline-size}
-.sc-screen img{width:100%;display:block;margin-top:34px;animation:sc-scroll 12s ease-in-out infinite alternate}
+.sc-screen{height:100%;position:relative;isolation:isolate;transform:translateZ(0);clip-path:inset(0 round 36px);border-radius:36px;overflow:hidden;background:#090D16;container-type:inline-size}
+.sc-screen img{width:100%;display:block;margin-top:34px}
 .sc-island{position:absolute;top:18px;left:50%;width:30%;height:21px;margin-left:-15%;border-radius:20px;background:#000}
 .sc-glare{position:absolute;inset:9px;border-radius:36px;pointer-events:none;background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.13) 46%,transparent 58%) var(--gx) 0/220% 100%;transition:background-position .35s}
 .sc-live{height:100%;box-sizing:border-box;padding:46px 12px 12px;display:flex;flex-direction:column;gap:9px;color:#EAF0F8;font:600 4.4cqw Inter,sans-serif}

@@ -28,10 +28,10 @@ export function matchStats(team, match, players, ourScore) {
     return { zone: z, att: list.length, made: list.filter((s) => s.made).length, share: pct(list.length, shots.length) };
   });
   const goals = sum("GOAL"), onT = sum("ON_TARGET"), wide = sum("WIDE"), tot = goals + onT + wide;
-  const m2 = sum("M2"), a2 = m2 + sum("X2"), m3 = sum("M3"), a3 = m3 + sum("X3"), ft = sum("FT");
+  const m2 = sum("M2"), a2 = m2 + sum("X2"), m3 = sum("M3"), a3 = m3 + sum("X3"), ft = sum("FT"), fta = ft + sum("XFT");
   const kpi = soccer
     ? [["Tiri", tot, null], ["In porta", goals + onT, pct(goals + onT, tot)], ["Gol", goals, pct(goals, tot)], ["Fuori", wide, pct(wide, tot)]]
-    : [["Da 2", `${m2}/${a2}`, pct(m2, a2)], ["Da 3", `${m3}/${a3}`, pct(m3, a3)], ["Dal campo", `${m2 + m3}/${a2 + a3}`, pct(m2 + m3, a2 + a3)], ["Liberi segnati", ft, null]];
+    : [["Da 2", `${m2}/${a2}`, pct(m2, a2)], ["Da 3", `${m3}/${a3}`, pct(m3, a3)], ["Dal campo", `${m2 + m3}/${a2 + a3}`, pct(m2 + m3, a2 + a3)], ["Liberi", `${ft}/${fta}`, pct(ft, fta)]];
   const cols = soccer
     ? ["Giocatore", "Min", "Tiri", "Porta", "Gol", "% porta", "Assist", "Parate", "Rec", "Perse", "Falli", "Gialli", "Rossi"]
     : ["Giocatore", "Min", "Punti", "2PT", "3PT", "TL", "% campo", "Rec", "Perse", "Falli", "Subiti"];
@@ -42,7 +42,7 @@ export function matchStats(team, match, players, ourScore) {
       return [name, min, t, on, n(p, "GOAL"), pct(on, t) / 100, p.assists || 0, p.saves || 0, p.ballsRecovered || 0, p.ballsLost || 0, p.foulsCommitted || 0, p.yellow || 0, p.red || 0];
     }
     const made = n(p, "M2") + n(p, "M3"), att = made + n(p, "X2") + n(p, "X3");
-    return [name, min, n(p, "M2") * 2 + n(p, "M3") * 3 + n(p, "FT"), `${n(p, "M2")}/${n(p, "M2") + n(p, "X2")}`, `${n(p, "M3")}/${n(p, "M3") + n(p, "X3")}`, n(p, "FT"), pct(made, att) / 100, p.ballsRecovered || 0, p.ballsLost || 0, p.foulsCommitted || 0, p.foulsSuffered || 0];
+    return [name, min, n(p, "M2") * 2 + n(p, "M3") * 3 + n(p, "FT"), `${n(p, "M2")}/${n(p, "M2") + n(p, "X2")}`, `${n(p, "M3")}/${n(p, "M3") + n(p, "X3")}`, `${n(p, "FT")}/${n(p, "FT") + n(p, "XFT")}`, pct(made, att) / 100, p.ballsRecovered || 0, p.ballsLost || 0, p.foulsCommitted || 0, p.foulsSuffered || 0];
   });
   const periods = [...new Set(shots.map((s) => s.periodId))].map((id) => {
     const l = shots.filter((s) => s.periodId === id);
