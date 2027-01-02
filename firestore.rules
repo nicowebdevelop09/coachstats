@@ -1,8 +1,26 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // true solo se il token è di un dispositivo collegato (campo "devices", scritto dal server)
+    function linked() {
+      return request.auth.token.get('dev', '') in resource.data.get('devices', {});
+    }
+
+    // collaboratore: email confermata e invitata, mister Premium, dispositivo del collaboratore collegato
+    function staff() {
+      let billing = resource.data.get('billing', {});
+      let end = billing.get('currentPeriodEnd', null);
+      return request.auth.token.get('email_verified', false) == true
+        && request.auth.token.get('email', '').lower() in resource.data.get('staffEmails', [])
+        && billing.get('plan', 'base') == 'premium'
+        && (end == null || end > request.time)
+        && request.auth.token.get('dev', '') in get(/databases/$(database)/documents/coaches/$(request.auth.uid)).data.get('devices', {});
+    }
+
     match /coaches/{uid} {
-      allow read: if request.auth != null && request.auth.uid == uid;
+      // lo staff legge soltanto: le sue modifiche passano dal server (/api/staff)
+      allow read: if request.auth != null && resource != null && staff();
+      allow read: if request.auth != null && request.auth.uid == uid && (resource == null || linked());
 
       // Il client può creare/aggiornare SOLO payload/updatedAt (i dati dell'app:
       // squadre, rose, partite). Il campo "billing" (piano abbonamento, contatori
@@ -12,11 +30,11 @@ service cloud.firestore {
       allow create: if request.auth != null && request.auth.uid == uid
                     && request.resource.data.keys().hasOnly(['payload', 'updatedAt']);
 
-      allow update: if request.auth != null && request.auth.uid == uid
+      allow update: if request.auth != null && request.auth.uid == uid && linked()
                     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['payload', 'updatedAt']);
 
       // eliminazione diretta: solo il proprio account e solo senza pagamenti Stripe collegati
-      allow delete: if request.auth != null && request.auth.uid == uid
+      allow delete: if request.auth != null && request.auth.uid == uid && linked()
         && !resource.data.get('billing', {}).keys().hasAny(['stripeCustomerId', 'stripeSubscriptionId']);
     }
 

@@ -25,6 +25,10 @@ import { IntroOverlay, BrandLogo } from "./Intro.jsx";
 import { LegalPage, CookieBanner, LegalFooter, LEGAL_ROUTES } from "./Legal.jsx";
 import { LEGAL } from "./legalConfig";
 import { apiBases, postJson } from "./api";
+import { deviceId, linkDevice, unlinkDevice, staffCall } from "./device";
+import { StaffCard } from "./Staff.jsx";
+import StaffArea, { LiveMatch } from "./StaffArea.jsx";
+import { DevicesCard, DeviceBlocked } from "./Devices.jsx";
 import { useApk } from "./brand";
 import pkg from "../package.json";
 
@@ -240,10 +244,23 @@ async function saveCoachData(uid, data) {
     console.error("Firestore save error", e);
   }
 }
-function watchBilling(uid, callback) {
-  return onSnapshot(doc(db, "coaches", uid), (snap) => {
-    callback({ ...DEFAULT_BILLING, ...(snap.data()?.billing || {}) });
-  });
+function watchBilling(uid, callback, onDevices, onRemoved, onShared) {
+  return onSnapshot(
+    doc(db, "coaches", uid),
+    (snap) => {
+      callback({ ...DEFAULT_BILLING, ...(snap.data()?.billing || {}) });
+      const devices = snap.data()?.devices || {};
+      onDevices(devices);
+      const d = snap.data() || {};
+      // con uno staff le modifiche arrivano anche da altri: si aggiornano in diretta
+      const remote = d.staffEmails?.length && !snap.metadata.hasPendingWrites && d.payload ? JSON.parse(d.payload) : null;
+      onShared({ emails: d.staffEmails || [], live: d.live, stamp: d.updatedAt?.toMillis?.() || 0 }, remote);
+      if (snap.exists() && !snap.metadata.fromCache && !devices[deviceId()]) onRemoved();
+    },
+    (e) => {
+      if (e.code === "permission-denied") onRemoved();
+    }
+  );
 }
 
 const RESET_SENT = "Se a questa email è collegato un account con password, riceverai il link per cambiarla (controlla anche lo spam). Se ti sei registrato con Google, usa «Accedi con Google».";
@@ -277,6 +294,32 @@ function ageProfile() {
 function greetName(profile, user) {
   const raw = profile?.firstName || (user?.displayName || "").trim().split(/\s+/)[0] || "Mister";
   return raw.charAt(0).toUpperCase() + raw.slice(1);
+}
+
+/* Nuova partita: azzera le statistiche e segna titolari e assenti. */
+function buildMatchSetup(data, teamId, { opponent, statusMap }) {
+  const roster = data.rosters[teamId] || [];
+  const team_ = data.teams.find((t) => t.id === teamId);
+  const updatedRoster = roster.map((p) => ({
+    ...p,
+    onPitch: statusMap[p.id] === "titolare",
+    secondsPlayed: 0,
+    shots: emptyShots(team_.sport),
+    ballsLost: 0,
+    ballsRecovered: 0,
+    foulsCommitted: 0,
+    foulsSuffered: 0,
+    yellow: 0,
+    red: 0,
+    saves: 0,
+    assists: 0,
+  }));
+  const absentIds = roster.filter((p) => statusMap[p.id] === "assente").map((p) => p.id);
+  return {
+    ...data,
+    rosters: { ...data.rosters, [teamId]: updatedRoster },
+    matches: { ...data.matches, [teamId]: { ...newMatch(team_.sport), opponent, absentIds } },
+  };
 }
 
 /* ================= APP ================= */
@@ -324,6 +367,10 @@ function AppInner({ onAuthReady }) {
   const pendingProfile = useRef(null); // nome, cognome e sport inseriti nel form di registrazione
   const [checkoutMsg, setCheckoutMsg] = useState(""); // esito del ritorno da Stripe
   const saveTimer = useRef(null);
+  const [device, setDevice] = useState(null); // null = controllo in corso, poi { ok, devices?, error? }
+  const [devices, setDevices] = useState({});
+  const [shared, setShared] = useState({ emails: [] });
+  const [staffOf, setStaffOf] = useState({ owners: [] });
 
   useEffect(() => {
     const onHash = () => setRoute(readRoute());
@@ -335,7 +382,14 @@ function AppInner({ onAuthReady }) {
     const unsub = onAuthStateChanged(auth, async (u) => {
       setUser(u);
       if (!u) onAuthReady?.();
+      setDevice(null);
       if (u) {
+        const link = await linkDevice();
+        setDevice(link);
+        if (!link.ok) {
+          onAuthReady?.();
+          return;
+        }
         let d = await fetchCoachData(u.uid);
         const prof = { ...(d.profile || {}) };
         let changed = false;
@@ -375,10 +429,32 @@ function AppInner({ onAuthReady }) {
 
   // ascolta in tempo reale il piano dell'utente (cambia quando Stripe conferma un pagamento)
   useEffect(() => {
-    if (!user) return;
-    const unsub = watchBilling(user.uid, setBilling);
+    if (!user || !device?.ok) return;
+    const unsub = watchBilling(user.uid, setBilling, setDevices, async () => {
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+      await signOut(auth).catch(() => {});
+      setScreen("teams");
+      location.hash = "#/accedi";
+      setAuthInfo("Questo dispositivo è stato scollegato dall'account.");
+    }, (info, remote) => {
+      setShared(info);
+      if (remote) setData(remote);
+    });
     return unsub;
-  }, [user]);
+  }, [user, device]);
+
+  // squadre di cui sono collaboratore
+  useEffect(() => {
+    setStaffOf({ owners: [] });
+    if (user && device?.ok) staffCall({ action: "teams" }).then(setStaffOf, () => {});
+  }, [user, device]);
+
+  const retryDevice = async () => {
+    setDevice(null);
+    const link = await linkDevice();
+    if (link.ok) window.location.reload();
+    else setDevice(link);
+  };
 
   const persist = useCallback(
     (next) => {
@@ -528,6 +604,7 @@ function AppInner({ onAuthReady }) {
   }, []);
 
   const handleLogout = async () => {
+    await unlinkDevice().catch(() => {}); // libera il posto
     await signOut(auth);
     if (Capacitor.isNativePlatform()) await FirebaseAuthentication.signOut().catch(() => {});
     goHome();
@@ -576,6 +653,7 @@ function AppInner({ onAuthReady }) {
       </>
     );
   }
+  if (device && !device.ok) return <DeviceBlocked devices={device.devices} error={device.error} onRetry={retryDevice} onLogout={handleLogout} />;
   if (!data) return <FullscreenMsg text="Caricamento…" />;
   const needAge = !(data.profile?.ageConfirmed || data.profile?.over18);
   const needName = !data.profile?.firstName;
@@ -597,30 +675,9 @@ function AppInner({ onAuthReady }) {
     setScreen("match");
   };
 
-  const confirmMatchSetup = (teamId, { opponent, statusMap }) => {
-    const roster = data.rosters[teamId] || [];
-    const team_ = data.teams.find((t) => t.id === teamId);
-    const updatedRoster = roster.map((p) => ({
-      ...p,
-      onPitch: statusMap[p.id] === "titolare",
-      secondsPlayed: 0,
-      shots: emptyShots(team_.sport),
-      ballsLost: 0,
-      ballsRecovered: 0,
-      foulsCommitted: 0,
-      foulsSuffered: 0,
-      yellow: 0,
-      red: 0,
-      saves: 0,
-      assists: 0,
-    }));
-    const absentIds = roster.filter((p) => statusMap[p.id] === "assente").map((p) => p.id);
-    const freshMatch = { ...newMatch(team_.sport), opponent, absentIds };
-    persist({
-      ...data,
-      rosters: { ...data.rosters, [teamId]: updatedRoster },
-      matches: { ...data.matches, [teamId]: freshMatch },
-    });
+  const confirmMatchSetup = (teamId, setup) => {
+    persist(buildMatchSetup(data, teamId, setup));
+    if (shared.emails.length) staffCall({ action: "control", teamId, name: greetName(data.profile, user) }).catch(() => {});
     setActiveTeamId(teamId);
     setScreen("match");
   };
@@ -681,6 +738,27 @@ function AppInner({ onAuthReady }) {
           </button>
         </div>
       )}
+      {screen === "teams" && (staffOf.owners.length > 0 || staffOf.needsVerify) && (
+        <div style={{ padding: "12px 16px", textAlign: "center" }}>
+          <button
+            onClick={async () => {
+              if (!staffOf.needsVerify) return setScreen("staff");
+              try {
+                await sendEmailVerification(auth.currentUser);
+                setCheckoutMsg("Ti abbiamo inviato l'email di conferma. Dopo averla confermata, esci e rientra.");
+              } catch (e) {
+                setCheckoutMsg("Invio non riuscito. Riprova tra poco.");
+              }
+            }}
+            style={{ padding: "12px 18px", borderRadius: 10, border: "1px solid #e8a33d", background: "#111827", color: "#e8a33d", fontWeight: 700 }}
+          >
+            {staffOf.needsVerify ? "Conferma l'email per entrare nello staff" : "Squadre dello staff"}
+          </button>
+        </div>
+      )}
+      {screen === "staff" && (
+        <StaffArea owners={staffOf.owners} onBack={() => setScreen("teams")} myName={greetName(data.profile, user)} Match={MatchScreen} Setup={MatchSetupScreen} History={MatchHistoryScreen} buildSetup={buildMatchSetup} />
+      )}
       {screen === "teams" && (
         <TeamsScreen
           data={data}
@@ -717,7 +795,11 @@ function AppInner({ onAuthReady }) {
         />
       )}
       {screen === "match" && activeTeam && (
-        <MatchScreen data={data} persist={persist} team={activeTeam} onBack={() => setScreen("teams")} billing={billing} onOpenPlans={() => setScreen("plans")} />
+        shared.emails.length ? (
+          <LiveMatch Match={MatchScreen} data={data} persist={persist} team={activeTeam} live={shared.live} stamp={shared.stamp} myName={greetName(data.profile, user)} onBack={() => setScreen("teams")} billing={billing} onOpenPlans={() => setScreen("plans")} />
+        ) : (
+          <MatchScreen data={data} persist={persist} team={activeTeam} onBack={() => setScreen("teams")} billing={billing} onOpenPlans={() => setScreen("plans")} />
+        )
       )}
       {screen === "history" && activeTeam && (
         <MatchHistoryScreen data={data} team={activeTeam} onBack={() => setScreen("teams")} billing={billing} onOpenPlans={() => setScreen("plans")} />
@@ -734,6 +816,8 @@ function AppInner({ onAuthReady }) {
           onOpenAdmin={() => setScreen("admin")}
           onLogout={handleLogout}
           onDeleteAccount={handleDeleteAccount}
+          devices={devices}
+          staffEmails={shared.emails}
         />
       )}
       {screen === "admin" && isAdminUser && <AdminScreen onBack={() => setScreen("account")} />}
@@ -1733,7 +1817,7 @@ export function subscriptionInfo(billing, now = Date.now()) {
   };
 }
 
-export function AccountScreen({ user, data, persist, billing, isAdmin, onBack, onOpenPlans, onOpenAdmin, onLogout, onDeleteAccount }) {
+export function AccountScreen({ user, data, persist, billing, isAdmin, onBack, onOpenPlans, onOpenAdmin, onLogout, onDeleteAccount, devices, staffEmails = [] }) {
   const profile = data.profile || {};
   const [firstName, setFirstName] = useState(profile.firstName || "");
   const [lastName, setLastName] = useState(profile.lastName || "");
@@ -1840,6 +1924,10 @@ export function AccountScreen({ user, data, persist, billing, isAdmin, onBack, o
           )}
         </div>
       </div>
+
+      <StaffCard emails={staffEmails} premium={billing.plan === "premium"} onAdd={(email) => staffCall({ action: "add", email })} onRemove={(email) => staffCall({ action: "remove", email })} />
+
+      <DevicesCard devices={devices} current={deviceId()} onUnlink={unlinkDevice} />
 
       <div style={card}>
         <div style={h}>App Android</div>
@@ -2298,13 +2386,16 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
   const undo = () => setHist((h) => (h.index > 0 ? { ...h, index: h.index - 1 } : h));
   const redo = () => setHist((h) => (h.index < h.stack.length - 1 ? { ...h, index: h.index + 1 } : h));
 
+  // la partita lavora sui soli presenti: nel salvataggio gli assenti restano in rosa
+  const withAbsent = (list) => fullRoster.map((p) => list.find((x) => x.id === p.id) || p);
+
   // persist helper (debounced via parent persist)
   const commit = useCallback(
     (nextMatch, nextPlayers) => {
       const nextData = {
         ...data,
         matches: { ...data.matches, [team.id]: nextMatch },
-        rosters: { ...data.rosters, [team.id]: nextPlayers },
+        rosters: { ...data.rosters, [team.id]: withAbsent(nextPlayers) },
       };
       persist(nextData);
     },
@@ -2545,7 +2636,7 @@ export function MatchScreen({ data, persist, team, onBack, billing, onOpenPlans 
     persist({
       ...data,
       matches: { ...data.matches, [team.id]: nextMatch },
-      rosters: { ...data.rosters, [team.id]: players },
+      rosters: { ...data.rosters, [team.id]: withAbsent(players) },
       matchHistory: { ...(data.matchHistory || {}), [team.id]: nextHistory },
     });
   };

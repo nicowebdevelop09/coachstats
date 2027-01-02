@@ -1,5 +1,17 @@
 # Changelog
 
+## 5.0 — 2027-01-02
+- Premium: staff fino a 2 persone, invitate via email (segnano le partite e vedono lo storico; non modificano squadre e rose).
+- Partita condivisa: segna una persona alla volta, le altre seguono in diretta e possono prendere il controllo.
+- Corretto: i giocatori segnati assenti non vengono più tolti dalla rosa.
+- Nuove regole Firestore (da pubblicare in console).
+
+## 4.29 — 2027-01-02
+- Account: massimo 2 dispositivi collegati; il terzo viene bloccato.
+- Scheda Account: elenco dei dispositivi con "Scollega"; "Esci" libera il posto; dopo 30 giorni senza accessi il posto si libera da solo.
+- Regole Firestore: i dati si leggono e modificano solo da un dispositivo collegato (da pubblicare a mano in console Firebase).
+- Privacy e cookie aggiornati.
+
 ## 4.28 — 2026-12-30
 - Basket: tiri indicati con cerchi (verde pieno segnato, rosso vuoto sbagliato, più grande da 3).
 - Tiro libero: si può registrare anche sbagliato; report ed Excel mostrano segnati/tentati.

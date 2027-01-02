@@ -68,7 +68,7 @@ function Privacy() {
           <strong>Codici prepagati:</strong> codice usato, data e identificativo dell'account che lo ha riscattato.
         </li>
         <li>
-          <strong>Dati tecnici:</strong> indirizzo IP, tipo di browser o dispositivo e log di sicurezza generati dai fornitori.
+          <strong>Dati tecnici:</strong> indirizzo IP, tipo di browser o dispositivo e log di sicurezza generati dai fornitori; elenco dei dispositivi collegati (codice casuale, tipo, date di accesso), per il limite di 2 per account. Con lo staff (Premium): email dei collaboratori invitati, che vedono squadre, rose, partite e statistiche del mister.
         </li>
       </ul>
 
@@ -130,6 +130,7 @@ function Privacy() {
 function Cookie() {
   const rows = [
     { name: "firebaseLocalStorageDb (IndexedDB)", who: "Firebase Authentication (Google)", why: "Ti mantiene collegato dopo l'accesso", type: "Tecnico", dur: "Fino al logout" },
+    { name: "cs_device (Local Storage)", who: "Coach Stats", why: "Identifica il dispositivo per il limite di 2 per account", type: "Tecnico", dur: "Finché non cancelli i dati del browser" },
     { name: "cs_cookie_notice (Local Storage)", who: "Coach Stats", why: "Ricorda che hai visto questo avviso", type: "Tecnico", dur: "Finché non cancelli i dati del browser" },
     { name: "cs_intro_seen (Session Storage)", who: "Coach Stats", why: "Evita di ripetere l'animazione iniziale", type: "Tecnico", dur: "Fino alla chiusura della scheda" },
     { name: "Cookie di Google", who: "Google", why: "Solo se scegli «Accedi con Google», nella finestra di Google", type: "Tecnico di terze parti", dur: "Secondo Google" },

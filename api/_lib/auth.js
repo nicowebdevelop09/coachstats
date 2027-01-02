@@ -15,7 +15,7 @@ async function requireAuth(req) {
   const adminAuth = getAdmin().auth(); // se la chiave su Vercel è errata, l'errore resta leggibile
   try {
     const decoded = await adminAuth.verifyIdToken(idToken);
-    return { uid: decoded.uid, email: decoded.email, emailVerified: decoded.email_verified === true };
+    return { uid: decoded.uid, email: decoded.email, emailVerified: decoded.email_verified === true, dev: decoded.dev || null };
   } catch (e) {
     const err = new Error(`Sessione non valida o scaduta (${e.code || "errore"}). Esci e accedi di nuovo.`);
     err.statusCode = 401;
