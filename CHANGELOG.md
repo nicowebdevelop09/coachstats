@@ -1,5 +1,8 @@
 # Changelog
 
+## 5.1 — 2027-01-02
+- Corretto: aprendo "Account" la pagina restava vuota.
+
 ## 5.0 — 2027-01-02
 - Premium: staff fino a 2 persone, invitate via email (segnano le partite e vedono lo storico; non modificano squadre e rose).
 - Partita condivisa: segna una persona alla volta, le altre seguono in diretta e possono prendere il controllo.

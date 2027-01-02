@@ -1795,7 +1795,6 @@ export function TeamsScreen({ onOpenSite, data, persist, greetName, onOpenAccoun
 const SPORT_LABELS = { soccer: "Calcio", basketball: "Basket", both: "Calcio e basket" };
 
 function fmtDate(ms) {
-  const apk = useApk();
   return new Date(ms).toLocaleDateString("it-IT", { day: "numeric", month: "long", year: "numeric" });
 }
 
@@ -1818,6 +1817,7 @@ export function subscriptionInfo(billing, now = Date.now()) {
 }
 
 export function AccountScreen({ user, data, persist, billing, isAdmin, onBack, onOpenPlans, onOpenAdmin, onLogout, onDeleteAccount, devices, staffEmails = [] }) {
+  const apk = useApk();
   const profile = data.profile || {};
   const [firstName, setFirstName] = useState(profile.firstName || "");
   const [lastName, setLastName] = useState(profile.lastName || "");
